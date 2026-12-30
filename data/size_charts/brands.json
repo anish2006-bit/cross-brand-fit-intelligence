@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0",
+  "verification_status": "Unconfirmed snapshots. Check linked sources.",
+  "note": "All charts specify body measurements from official brand size guides. Keep separate from ML models trained on ModCloth data.",
+  "charts": [
+    {
+      "brand": "Nike",
+      "gender": "women",
+      "category": "tops",
+      "region": "US",
+      "measurement_type": "body",
+      "source_url": "https://www.nike.com/size-fit/womens-tops-tees",
+      "sizes": [
+        {"label": "XXS", "ranges_in": {"chest": [27.5, 29.5], "waist": [21.25, 23.5], "hips": [30.5, 33.0]}},
+        {"label": "XS",  "ranges_in": {"chest": [29.5, 32.5], "waist": [23.5, 26.0],  "hips": [33.0, 35.5]}},
+        {"label": "S",   "ranges_in": {"chest": [32.5, 35.5], "waist": [26.0, 29.0],  "hips": [35.5, 38.5]}},
+        {"label": "M",   "ranges_in": {"chest": [35.5, 38.0], "waist": [29.0, 31.5],  "hips": [38.5, 41.0]}},
+        {"label": "L",   "ranges_in": {"chest": [38.0, 41.0], "waist": [31.5, 34.5],  "hips": [41.0, 44.0]}},
+        {"label": "XL",  "ranges_in": {"chest": [41.0, 44.5], "waist": [34.5, 38.5],  "hips": [44.0, 47.0]}},
+        {"label": "XXL", "ranges_in": {"chest": [44.5, 48.5], "waist": [38.5, 42.5],  "hips": [47.0, 50.0]}}
+      ]
+    },
+    {
+      "brand": "Nike",
+      "gender": "men",
+      "category": "tops",
+      "region": "US",
+      "measurement_type": "body",
+      "source_url": "https://www.nike.com/size-fit/mens-tops-t-shirts",
+      "sizes": [
+        {"label": "XXS", "ranges_in": {"chest": [28.1, 31.5], "waist": [22.5, 25.5], "hips": [28.5, 31.5]}},
+        {"label": "XS",  "ranges_in": {"chest": [31.5, 35.0], "waist": [25.5, 29.0], "hips": [31.5, 35.0], "height": [67.0, 72.0]}},
+        {"label": "S",   "ranges_in": {"chest": [35.0, 37.5], "waist": [29.0, 32.0], "hips": [35.0, 37.5], "height": [67.0, 72.0]}},
+        {"label": "M",   "ranges_in": {"chest": [37.5, 41.0], "waist": [32.0, 35.0], "hips": [37.5, 41.0], "height": [67.0, 72.0]}},
+        {"label": "L",   "ranges_in": {"chest": [41.0, 44.0], "waist": [35.0, 38.0], "hips": [41.0, 44.0], "height": [67.0, 72.0]}},
+        {"label": "XL",  "ranges_in": {"chest": [44.0, 48.5], "waist": [38.0, 43.0], "hips": [44.0, 47.0], "height": [67.0, 72.0]}},
+        {"label": "2XL", "ranges_in": {"chest": [48.5, 53.5], "waist": [43.0, 47.5], "hips": [47.0, 50.5], "height": [67.0, 72.0]}},
+        {"label": "3XL", "ranges_in": {"chest": [53.5, 58.0], "waist": [47.5, 52.5], "hips": [50.5, 53.5], "height": [67.0, 72.0]}},
+        {"label": "4XL", "ranges_in": {"chest": [58.0, 63.0], "waist": [52.5, 57.0], "hips": [53.5, 58.5], "height": [67.0, 72.0]}}
+      ]
+    },
+    {
+      "brand": "Uniqlo",
+      "gender": "women",
+      "category": "tops",
+      "region": "Global (cm converted to in)",
+      "measurement_type": "body",
+      "source_url": "https://www.uniqlo.com/us/en/content/size-chart.html",
+      "note": "Official Uniqlo women's body-size reference ranges in cm converted to inches (1 in = 2.54 cm). Regional fit can vary slightly.",
+      "sizes": [
+        {"label": "XXS", "ranges_in": {"chest": [29.53, 31.10], "waist": [21.65, 23.23], "hips": [31.89, 33.46]}},
+        {"label": "XS",  "ranges_in": {"chest": [31.50, 33.07], "waist": [23.62, 25.20], "hips": [33.86, 35.43]}},
+        {"label": "S",   "ranges_in": {"chest": [33.46, 35.04], "waist": [25.59, 27.17], "hips": [35.83, 37.40]}},
+        {"label": "M",   "ranges_in": {"chest": [35.43, 37.01], "waist": [27.56, 29.13], "hips": [37.80, 39.37]}},
+        {"label": "L",   "ranges_in": {"chest": [37.40, 39.76], "waist": [29.53, 31.89], "hips": [39.76, 42.13]}},
+        {"label": "XL",  "ranges_in": {"chest": [40.16, 42.52], "waist": [32.28, 34.65], "hips": [42.52, 44.88]}},
+        {"label": "XXL", "ranges_in": {"chest": [42.91, 45.28], "waist": [35.04, 37.40], "hips": [45.28, 47.64]}},
+        {"label": "3XL", "ranges_in": {"chest": [45.67, 48.03], "waist": [37.80, 40.16], "hips": [48.03, 50.39]}}
+      ]
+    },
+    {
+      "brand": "Levi's",
+      "gender": "women",
+      "category": "jeans",
+      "region": "US",
+      "measurement_type": "body",
+      "source_url": "https://www.levi.com/US/en_US/features/sizechart",
+      "sizes": [
+        {"label": "24", "ranges_in": {"waist": [24.0, 25.0], "hips": [34.0, 35.0]}},
+        {"label": "25", "ranges_in": {"waist": [25.0, 26.0], "hips": [35.0, 36.0]}},
+        {"label": "26", "ranges_in": {"waist": [26.0, 27.0], "hips": [36.0, 37.0]}},
+        {"label": "27", "ranges_in": {"waist": [27.0, 28.0], "hips": [37.0, 38.0]}},
+        {"label": "28", "ranges_in": {"waist": [28.0, 29.0], "hips": [38.0, 39.0]}},
+        {"label": "29", "ranges_in": {"waist": [29.0, 30.0], "hips": [39.0, 40.0]}},
+        {"label": "30", "ranges_in": {"waist": [30.0, 31.0], "hips": [40.0, 41.0]}},
+        {"label": "31", "ranges_in": {"waist": [31.0, 32.0], "hips": [41.0, 42.0]}},
+        {"label": "32", "ranges_in": {"waist": [32.0, 33.0], "hips": [42.0, 43.0]}},
+        {"label": "33", "ranges_in": {"waist": [33.0, 34.0], "hips": [43.0, 44.0]}},
+        {"label": "34", "ranges_in": {"waist": [34.0, 35.0], "hips": [44.0, 45.0]}}
+      ]
+    }
+  ]
+}
