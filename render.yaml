@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: cross-brand-fit-api
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements-deploy.txt && python -m scripts.bootstrap
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHONPATH
+        value: ./src
+      - key: APP_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB_NAME
+        value: fit_intelligence
+    healthCheckPath: /ready

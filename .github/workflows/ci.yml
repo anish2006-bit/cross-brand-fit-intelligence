@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-deploy.txt pytest ruff
+          pip install --no-deps -e .
+          python -m scripts.bootstrap
+      - name: Lint with Ruff
+        run: ruff check src api dashboard scripts tests
+      - name: Run unit and API tests
+        run: python -m pytest -v
