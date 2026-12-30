@@ -1,0 +1,45 @@
+# Core Data Science & ML
+numpy>=2.0,<3.0
+pandas>=2.2,<3.0
+scipy>=1.13
+pyarrow>=17.0
+scikit-learn>=1.5
+xgboost>=2.1
+lightgbm>=4.5
+catboost>=1.2
+shap>=0.46
+joblib>=1.4
+
+# Deep Learning (install CPU wheel first via --index-url https://download.pytorch.org/whl/cpu)
+torch>=2.4
+
+# Visualization & Reporting
+matplotlib>=3.9
+seaborn>=0.13
+plotly>=5.24
+
+# NLP & Vector Retrieval
+sentence-transformers>=3.1
+faiss-cpu>=1.8
+
+# Backend, Database & Frontend
+fastapi>=0.115
+uvicorn>=0.30
+pydantic>=2.9
+pydantic-settings>=2.5
+pymongo>=4.9
+streamlit>=1.52
+httpx>=0.27
+requests>=2.32
+pyyaml>=6.0
+python-dotenv>=1.0
+psutil>=6.0
+
+# Optional Tracking & Notebooks
+jupyter>=1.1
+nbformat>=5.10
+
+# Testing & Linting
+pytest>=8.3
+ruff>=0.6
+truststore>=0.10

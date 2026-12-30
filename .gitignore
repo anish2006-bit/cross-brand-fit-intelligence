@@ -1,0 +1,48 @@
+# Virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+models/cache/
+mlruns/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Datasets (never commit raw/large datasets)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Large model artifacts & indexes
+models/artifacts/*
+!models/artifacts/.gitkeep
+models/faiss/*
+!models/faiss/.gitkeep
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.cbm
+*.joblib
+*.faiss
+*.index
+
+# Reports temporary outputs
+reports/*.tmp
+catboost_info/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+.cache/

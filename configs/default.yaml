@@ -1,0 +1,57 @@
+project:
+  name: cross-brand-fit-intelligence
+  seed: 42
+
+data:
+  modcloth_url: "https://mcauleylab.ucsd.edu/public_datasets/data/modcloth/modcloth_final_data.json.gz"
+  rtr_url: "https://mcauleylab.ucsd.edu/public_datasets/data/renttherunway/renttherunway_final_data.json.gz"
+  raw_dir: "data/raw"
+  processed_dir: "data/processed"
+  size_charts_dir: "data/size_charts"
+  modcloth_raw_file: "modcloth_final_data.json.gz"
+  rtr_raw_file: "renttherunway_final_data.json.gz"
+  split:
+    train_ratio: 0.70
+    val_ratio: 0.15
+    test_ratio: 0.15
+    # Primary split groups strictly by user_id to prevent customer leakage
+    strategy: "group_user"
+
+features:
+  # NOTE: Post-purchase attributes (review_text, review_summary, quality, length,
+  # fit, rating, user_name, transaction metadata) are strictly EXCLUDED from predictors.
+  target_col: "fit"
+  label_order: ["small", "fit", "large"]
+  numeric_cols: ["waist_in", "hips_in", "bust_in", "bra_size_num", "height_in", "shoe_size_us", "size_num"]
+  categorical_cols: ["cup_size_clean", "category_clean"]
+
+models:
+  artifacts_dir: "models/artifacts"
+  primary_metric: "macro_f1"
+  seed: 42
+  size_fit_net:
+    embedding_dim: 12
+    user_pathway: [128, 64]
+    item_pathway: [128, 64]
+    combined_pathway: [128, 64, 32]
+    activation: "relu"
+    dropout: 0.30
+    use_layer_norm: true
+    user_id_dropout: 0.25
+    item_id_dropout: 0.10
+    batch_size: 256
+    max_epochs: 12
+    patience: 4
+    lr: 0.001
+    weight_decay: 0.0001
+    use_class_weights: true
+
+nlp:
+  faiss_dir: "models/faiss"
+  embedding_model: "sentence-transformers/all-MiniLM-L6-v2"
+  max_reviews_indexed: 20000
+  batch_size: 64
+
+api:
+  host: "127.0.0.1"
+  port: 8000
