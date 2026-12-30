@@ -1,0 +1,117 @@
+{
+  "raw_rows": 82790,
+  "raw_columns": [
+    "bra size",
+    "bust",
+    "category",
+    "cup size",
+    "fit",
+    "height",
+    "hips",
+    "item_id",
+    "length",
+    "quality",
+    "review_summary",
+    "review_text",
+    "shoe size",
+    "shoe width",
+    "size",
+    "user_id",
+    "user_name",
+    "waist"
+  ],
+  "missing_before": {
+    "item_id": 0,
+    "waist": 79908,
+    "size": 0,
+    "quality": 68,
+    "cup size": 6255,
+    "hips": 26726,
+    "bra size": 6018,
+    "category": 0,
+    "bust": 70936,
+    "height": 1107,
+    "user_name": 0,
+    "length": 35,
+    "fit": 0,
+    "user_id": 0,
+    "shoe size": 54875,
+    "shoe width": 64183,
+    "review_summary": 6725,
+    "review_text": 6725
+  },
+  "dropped_invalid_fit": 0,
+  "dropped_missing_ids": 0,
+  "duplicates_removed": 377,
+  "iqr_outliers_flagged": {
+    "waist_in": 104,
+    "hips_in": 1971,
+    "bust_in": 249,
+    "bra_size_num": 970,
+    "height_in": 145,
+    "shoe_size_us": 0,
+    "size_num": 10881
+  },
+  "clean_rows": 82413,
+  "unique_users": 47958,
+  "unique_items": 1378,
+  "missing_after_numeric_pct": {
+    "waist_in": 96.5,
+    "hips_in": 32.29,
+    "bust_in": 85.71,
+    "bra_size_num": 7.27,
+    "height_in": 1.41,
+    "shoe_size_us": 66.28,
+    "size_num": 0.0
+  },
+  "class_distribution": {
+    "small": 12901,
+    "fit": 56516,
+    "large": 12996
+  },
+  "class_distribution_pct": {
+    "small": 15.65,
+    "fit": 68.58,
+    "large": 15.77
+  },
+  "category_distribution": {
+    "new": 21395,
+    "tops": 20271,
+    "dresses": 18535,
+    "bottoms": 15211,
+    "outerwear": 4205,
+    "sale": 2521,
+    "wedding": 275
+  },
+  "split_counts_by_user": {
+    "train": 57496,
+    "test": 12480,
+    "val": 12437
+  },
+  "split_users": {
+    "train": 33570,
+    "val": 7193,
+    "test": 7195
+  },
+  "split_counts_by_item": {
+    "train": 65394,
+    "test": 9286,
+    "val": 7733
+  },
+  "reviews_with_text": 74053,
+  "forbidden_cols_excluded_from_ml": [
+    "fit",
+    "fit_label",
+    "is_duplicate",
+    "length",
+    "length_clean",
+    "quality",
+    "rating",
+    "review_date",
+    "review_summary",
+    "review_text",
+    "split",
+    "user_name"
+  ],
+  "parquet_path": "D:\\Projects\\cross-brand-fit-intelligence\\data\\processed\\modcloth_clean.parquet"
+}
