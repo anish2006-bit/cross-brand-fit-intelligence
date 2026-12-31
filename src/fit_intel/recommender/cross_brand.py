@@ -16,6 +16,7 @@ CM_PER_INCH = 2.54
 # Standard approximate international women's/men's apparel size mapping (alpha -> US/UK/EU)
 INTL_SIZE_MAP: dict[str, dict[str, dict[str, str]]] = {
     "women": {
+        "2XS": {"US": "00-0", "UK": "2-4", "EU": "30-32"},
         "XXS": {"US": "00-0", "UK": "2-4", "EU": "30-32"},
         "XS": {"US": "0-2", "UK": "4-6", "EU": "32-34"},
         "S": {"US": "4-6", "UK": "8-10", "EU": "36-38"},
@@ -59,7 +60,7 @@ def to_inches(value: float | None, unit: str) -> float | None:
     if u in {"in", "inch", "inches"}:
         return float(value)
     if u in {"cm", "centimeter", "centimeters"}:
-        return float(value) / CM_PER_INCH
+        return round(float(value) / CM_PER_INCH, 10)
     raise ValueError(f"Unsupported unit: {unit!r}. Use 'cm' or 'in'.")
 
 
@@ -96,18 +97,47 @@ def recommend_for_chart(
     sizes = chart["sizes"]
     source_url = chart["source_url"]
     region = chart.get("region", "US")
+    size_range = chart.get("range", "standard")
+    verified_date = chart.get("verified_date")
+    verification_status = chart.get("verification_status", "unconfirmed")
 
     warnings: list[str] = []
+    if verification_status != "verified":
+        warnings.append(
+            f"{brand} chart verification status is '{verification_status}'; confirm on the official brand page before ordering."
+        )
     if measurement_type == "garment":
         warnings.append(
             "This chart lists finished GARMENT measurements, not body measurements. "
             "Allow ease for comfort and movement."
         )
+    # Flag physiologically unusual / likely swapped body measurements
+    if measurements_in.get("waist") is not None and measurements_in.get("hips") is not None:
+        if float(measurements_in["waist"]) > float(measurements_in["hips"]) + 6.0:
+            warnings.append(
+                "Waist exceeds hips by more than 6 in — double-check that waist and hip values are not swapped."
+            )
+    if measurements_in.get("chest") is not None and measurements_in.get("waist") is not None:
+        if float(measurements_in["waist"]) > float(measurements_in["chest"]) + 10.0:
+            warnings.append(
+                "Waist exceeds chest/bust by more than 10 in — double-check input measurements."
+            )
+    # Nike Men's tall length hint
+    if (
+        brand == "Nike"
+        and gender == "men"
+        and category == "tops"
+        and measurements_in.get("height") is not None
+        and float(measurements_in["height"]) > 72.0
+    ):
+        warnings.append(
+            "Height exceeds 72 in (6'0\"); Nike recommends Tall sizing (~1.75 in longer torso) for heights 72-77 in."
+        )
 
     # Identify supported measurements in this chart
     available_dims = []
     for dim in ["chest", "waist", "hips", "shoulder", "height"]:
-        if any(dim in s["ranges_in"] for s in sizes):
+        if len({tuple(s["ranges_in"][dim]) for s in sizes if dim in s["ranges_in"]}) > 1:
             available_dims.append(dim)
 
     provided_dims = [d for d in available_dims if measurements_in.get(d) is not None]
@@ -118,9 +148,12 @@ def recommend_for_chart(
             "brand": brand,
             "gender": gender,
             "category": category,
+            "range": size_range,
             "region": region,
             "measurement_type": measurement_type,
             "source_url": source_url,
+            "verified_date": verified_date,
+            "verification_status": verification_status,
             "recommended_size": None,
             "alternative_size": None,
             "international_equiv": {},
@@ -168,6 +201,10 @@ def recommend_for_chart(
                 exact_matches.append((idx, label))
             if (d_out < best_abs_dist) or (d_out == best_abs_dist and d_mid < best_mid_dist):
                 best_idx, best_label, best_rng, best_abs_dist, best_mid_dist = idx, label, rng, d_out, d_mid
+
+        if len(exact_matches) > 1 and preferred_fit in {"tight", "loose"}:
+            best_idx, best_label = exact_matches[-1 if preferred_fit == "loose" else 0]
+            best_rng = sizes[best_idx]["ranges_in"][dim]
 
         # Boundary detection: within 0.35 in of edge or matches 2 adjacent sizes
         assert best_idx is not None and best_label is not None and best_rng is not None
@@ -237,6 +274,14 @@ def recommend_for_chart(
             if final_idx + 1 < len(sizes):
                 alt_idx = final_idx + 1
 
+    if spread >= 2:
+        final_idx, alt_idx = base_idx, None
+    elif spread == 0 and per_dim[primary_dim]["is_boundary"]:
+        lo, hi = per_dim[primary_dim]["chart_range_in"]
+        direction = -1 if measurements_in[primary_dim] < (lo + hi) / 2 else 1
+        neighbor = final_idx + direction
+        alt_idx = neighbor if 0 <= neighbor < len(sizes) else None
+
     warnings.extend(boundary_flags)
     warnings.extend(ood_flags)
 
@@ -265,9 +310,12 @@ def recommend_for_chart(
         "brand": brand,
         "gender": gender,
         "category": category,
+        "range": size_range,
         "region": region,
         "measurement_type": measurement_type,
         "source_url": source_url,
+        "verified_date": verified_date,
+        "verification_status": verification_status,
         "recommended_size": rec_label,
         "alternative_size": alt_label,
         "international_equiv": intl_equiv,
@@ -326,20 +374,67 @@ def compare_across_brands(
         matched_charts.append(c)
 
     # Note any fallback if brand exists for another category
-    results = [recommend_for_chart(c, measurements_in, preferred_fit=preferred_fit) for c in matched_charts]
+    raw_results = [recommend_for_chart(c, measurements_in, preferred_fit=preferred_fit) for c in matched_charts]
 
-    notes = ["Check brand sources before ordering. Chart snapshots may be outdated. International equivalents are approximate."]
+    # When a brand/gender/category has multiple ranges (e.g., standard + plus), select the best-fitting range
+    # so shoppers aren't shown an irrelevant out-of-range chart alongside their actual match.
+    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for rec in raw_results:
+        key = (rec["brand"].lower(), rec["gender"].lower(), rec["category"].lower())
+        grouped.setdefault(key, []).append(rec)
+
+    results: list[dict[str, Any]] = []
+    for group in grouped.values():
+        if len(group) == 1:
+            results.append(group[0])
+        else:
+            def _range_rank(rec: dict[str, Any]) -> tuple[int, float, int]:
+                ood_penalty = 1 if rec["status"] == "out_of_range" else 0
+                total_ood_dist = sum(
+                    float(d["out_of_range_distance_in"])
+                    for d in rec["per_dimension_matches"].values()
+                )
+                prefer_standard = 0 if rec.get("range", "standard") == "standard" else 1
+                return (ood_penalty, total_ood_dist, prefer_standard)
+
+            results.append(min(group, key=_range_rank))
+
+    # Surface existing reference size comparison note clearly without blindly extrapolating
+    notes = ["Check brand sources before ordering. International equivalents are approximate."]
     if unsupported_brands:
         notes.append(f"Unsupported brand(s) requested (no chart loaded): {', '.join(unsupported_brands)}.")
     if existing_brand and existing_size:
-        notes.append(
-            f"Recorded comfortable reference size: {existing_brand} {existing_size}. "
-            "Use body measurements for cross-brand comparison; chart rules do not blindly extrapolate unknown brand sizing."
+        ref_match = next(
+            (r for r in results if r["brand"].lower() == existing_brand.strip().lower()),
+            None,
         )
+        if ref_match and ref_match["recommended_size"]:
+            if ref_match["recommended_size"].lower() != existing_size.strip().lower():
+                notes.append(
+                    f"Reference size {existing_brand} {existing_size} differs from chart match "
+                    f"{ref_match['recommended_size']} for the provided measurements; consider fit preference "
+                    "or verify your measurements."
+                )
+            else:
+                notes.append(
+                    f"Reference size {existing_brand} {existing_size} matches the {ref_match['brand']} chart for these measurements."
+                )
+        else:
+            notes.append(
+                f"Recorded comfortable reference size: {existing_brand} {existing_size}. "
+                "Use body measurements for cross-brand comparison; chart rules do not blindly extrapolate unknown brand sizing."
+            )
     if not results:
+        alt_cats = sorted(
+            {
+                f"{c['brand']} ({c['gender']} {c['category']})"
+                for c in charts
+                if (not brand_filter or c["brand"].lower() in brand_filter)
+            }
+        )
+        hint = f" Available charts: {', '.join(alt_cats[:6])}." if alt_cats else ""
         notes.append(
-            f"No size chart found for gender='{gender}' and category='{category}'. "
-            "Try selecting a supported category/gender combination."
+            f"No size chart found for gender='{gender}' and category='{category}'.{hint}"
         )
 
     return {

@@ -1,15 +1,23 @@
 {
-  "schema_version": "1.0",
-  "verification_status": "Unconfirmed snapshots. Check linked sources.",
-  "note": "All charts specify body measurements from official brand size guides. Keep separate from ML models trained on ModCloth data.",
+  "schema_version": "1.1",
+  "verification_status": "verified_from_official_search_snapshots",
+  "verified_date": "2026-12-31",
+  "note": "All charts list BODY measurements (not finished garment measurements) from official brand size-guide sources. Regional fit and per-product cuts can vary. Keep strictly separate from ML models trained on ModCloth data.",
+  "unavailable_or_dynamic_brands": {
+    "Zara": "Zara uses dynamic per-product 'Find Your Size' widgets rather than a single official static chart; omitted rather than using unverified third-party tables."
+  },
   "charts": [
     {
       "brand": "Nike",
       "gender": "women",
       "category": "tops",
+      "range": "standard",
       "region": "US",
       "measurement_type": "body",
       "source_url": "https://www.nike.com/size-fit/womens-tops-tees",
+      "verified_date": "2026-12-31",
+      "verification_status": "verified",
+      "note": "Official Nike US women's standard tops & tees body chart (XXS-XXL, inches).",
       "sizes": [
         {"label": "XXS", "ranges_in": {"chest": [27.5, 29.5], "waist": [21.25, 23.5], "hips": [30.5, 33.0]}},
         {"label": "XS",  "ranges_in": {"chest": [29.5, 32.5], "waist": [23.5, 26.0],  "hips": [33.0, 35.5]}},
@@ -22,11 +30,34 @@
     },
     {
       "brand": "Nike",
+      "gender": "women",
+      "category": "tops",
+      "range": "plus",
+      "region": "US",
+      "measurement_type": "body",
+      "source_url": "https://www.nike.com/size-fit/womens-tops-tees",
+      "verified_date": "2026-12-31",
+      "verification_status": "verified",
+      "note": "Official Nike US women's plus-size tops & tees body chart (0X-4X, inches). Kept separate from XXS-XXL because XXL and 0X overlap.",
+      "sizes": [
+        {"label": "0X", "ranges_in": {"chest": [43.0, 46.0], "waist": [38.0, 41.0], "hips": [47.0, 50.0]}},
+        {"label": "1X", "ranges_in": {"chest": [46.0, 49.0], "waist": [41.0, 44.0], "hips": [50.0, 53.0]}},
+        {"label": "2X", "ranges_in": {"chest": [49.0, 52.0], "waist": [44.0, 47.0], "hips": [53.0, 56.0]}},
+        {"label": "3X", "ranges_in": {"chest": [52.0, 55.5], "waist": [47.0, 50.0], "hips": [56.0, 59.5]}},
+        {"label": "4X", "ranges_in": {"chest": [55.5, 59.5], "waist": [50.0, 54.5], "hips": [59.5, 63.0]}}
+      ]
+    },
+    {
+      "brand": "Nike",
       "gender": "men",
       "category": "tops",
+      "range": "standard",
       "region": "US",
       "measurement_type": "body",
       "source_url": "https://www.nike.com/size-fit/mens-tops-t-shirts",
+      "verified_date": "2026-12-31",
+      "verification_status": "verified",
+      "note": "Official Nike US men's regular tops & t-shirts body chart (XXS-4XL, inches). Tall sizes add ~1.75 in torso length for heights 72-77 in.",
       "sizes": [
         {"label": "XXS", "ranges_in": {"chest": [28.1, 31.5], "waist": [22.5, 25.5], "hips": [28.5, 31.5]}},
         {"label": "XS",  "ranges_in": {"chest": [31.5, 35.0], "waist": [25.5, 29.0], "hips": [31.5, 35.0], "height": [67.0, 72.0]}},
@@ -40,13 +71,80 @@
       ]
     },
     {
+      "brand": "Adidas",
+      "gender": "women",
+      "category": "tops",
+      "range": "standard",
+      "region": "US",
+      "measurement_type": "body",
+      "source_url": "https://www.adidas.com/us/help/size_charts/womens-tops",
+      "verified_date": "2026-12-31",
+      "verification_status": "verified",
+      "note": "Official Adidas US women's standard tops body chart (2XS-2XL, inches).",
+      "sizes": [
+        {"label": "2XS", "ranges_in": {"chest": [28.5, 29.5], "waist": [22.0, 23.5], "hips": [31.5, 33.0]}},
+        {"label": "XS",  "ranges_in": {"chest": [30.0, 32.0], "waist": [24.0, 26.0], "hips": [33.5, 35.5]}},
+        {"label": "S",   "ranges_in": {"chest": [32.5, 34.5], "waist": [26.5, 28.5], "hips": [36.0, 38.0]}},
+        {"label": "M",   "ranges_in": {"chest": [35.0, 37.0], "waist": [29.0, 31.0], "hips": [38.5, 40.5]}},
+        {"label": "L",   "ranges_in": {"chest": [37.5, 40.0], "waist": [31.5, 33.5], "hips": [41.0, 43.0]}},
+        {"label": "XL",  "ranges_in": {"chest": [40.5, 43.0], "waist": [34.0, 37.0], "hips": [43.5, 46.0]}},
+        {"label": "2XL", "ranges_in": {"chest": [43.5, 46.5], "waist": [37.5, 41.0], "hips": [46.5, 49.0]}}
+      ]
+    },
+    {
+      "brand": "Adidas",
+      "gender": "men",
+      "category": "tops",
+      "range": "standard",
+      "region": "US",
+      "measurement_type": "body",
+      "source_url": "https://www.adidas.com/us/help/size_charts/mens-shirts-and-tops",
+      "verified_date": "2026-12-31",
+      "verification_status": "verified",
+      "note": "Official Adidas US men's shirts & tops body chart (XS-3XL, inches).",
+      "sizes": [
+        {"label": "XS",  "ranges_in": {"chest": [32.5, 34.0], "waist": [27.5, 29.0], "hips": [32.0, 33.5]}},
+        {"label": "S",   "ranges_in": {"chest": [34.5, 36.0], "waist": [29.5, 31.5], "hips": [34.0, 36.0]}},
+        {"label": "M",   "ranges_in": {"chest": [36.5, 39.0], "waist": [32.0, 34.5], "hips": [36.5, 39.0]}},
+        {"label": "L",   "ranges_in": {"chest": [39.5, 42.5], "waist": [35.0, 38.0], "hips": [39.5, 42.0]}},
+        {"label": "XL",  "ranges_in": {"chest": [43.0, 46.5], "waist": [38.5, 42.0], "hips": [42.5, 45.5]}},
+        {"label": "2XL", "ranges_in": {"chest": [47.0, 51.0], "waist": [42.5, 47.0], "hips": [46.0, 49.0]}},
+        {"label": "3XL", "ranges_in": {"chest": [51.5, 56.0], "waist": [47.5, 52.0], "hips": [49.5, 53.0]}}
+      ]
+    },
+    {
+      "brand": "H&M",
+      "gender": "women",
+      "category": "tops",
+      "range": "standard",
+      "region": "US",
+      "measurement_type": "body",
+      "source_url": "https://www2.hm.com/en_us/customer-service/sizeguide/ladies.html",
+      "verified_date": "2026-12-31",
+      "verification_status": "verified",
+      "note": "Official H&M US women's upper-body chart (inches). Alpha sizes S-3XL combine dual US numeric sizes; outer combined bounds are stored.",
+      "sizes": [
+        {"label": "XXS", "ranges_in": {"chest": [29.0, 30.75], "waist": [22.75, 24.5], "hips": [31.0, 32.75]}},
+        {"label": "XS",  "ranges_in": {"chest": [30.75, 32.25], "waist": [24.5, 26.0], "hips": [32.75, 34.25]}},
+        {"label": "S",   "ranges_in": {"chest": [32.25, 35.5], "waist": [26.0, 29.0], "hips": [34.25, 37.25]}},
+        {"label": "M",   "ranges_in": {"chest": [35.5, 38.5], "waist": [29.0, 32.5], "hips": [37.25, 39.5]}},
+        {"label": "L",   "ranges_in": {"chest": [38.5, 42.0], "waist": [32.5, 36.5], "hips": [39.5, 42.25]}},
+        {"label": "XL",  "ranges_in": {"chest": [42.0, 46.75], "waist": [36.5, 41.25], "hips": [42.25, 46.25]}},
+        {"label": "XXL", "ranges_in": {"chest": [46.75, 51.5], "waist": [41.25, 46.25], "hips": [46.25, 50.5]}},
+        {"label": "3XL", "ranges_in": {"chest": [51.5, 56.25], "waist": [46.25, 51.75], "hips": [50.5, 55.0]}}
+      ]
+    },
+    {
       "brand": "Uniqlo",
       "gender": "women",
       "category": "tops",
-      "region": "Global (cm converted to in)",
+      "range": "standard",
+      "region": "Global metric snapshot (cm converted to in)",
       "measurement_type": "body",
       "source_url": "https://www.uniqlo.com/us/en/content/size-chart.html",
-      "note": "Official Uniqlo women's body-size reference ranges in cm converted to inches (1 in = 2.54 cm). Regional fit can vary slightly.",
+      "verified_date": "2026-12-31",
+      "verification_status": "partially_verified_regional_variance",
+      "note": "Metric women's body-size snapshot (75-122 cm bust converted at 2.54 cm/in). Uniqlo US updates sizing regionally and links per-product body vs flat-garment charts; verify on the specific product page before ordering.",
       "sizes": [
         {"label": "XXS", "ranges_in": {"chest": [29.53, 31.10], "waist": [21.65, 23.23], "hips": [31.89, 33.46]}},
         {"label": "XS",  "ranges_in": {"chest": [31.50, 33.07], "waist": [23.62, 25.20], "hips": [33.86, 35.43]}},
@@ -62,21 +160,49 @@
       "brand": "Levi's",
       "gender": "women",
       "category": "jeans",
+      "range": "standard",
       "region": "US",
       "measurement_type": "body",
       "source_url": "https://www.levi.com/US/en_US/features/sizechart",
+      "verified_date": "2026-12-31",
+      "verification_status": "verified",
+      "note": "Official Levi's US women's jeans body chart (even sizes 24-34, inches). Odd sizes previously interpolated were removed to avoid unverified values.",
       "sizes": [
         {"label": "24", "ranges_in": {"waist": [24.0, 25.0], "hips": [34.0, 35.0]}},
-        {"label": "25", "ranges_in": {"waist": [25.0, 26.0], "hips": [35.0, 36.0]}},
         {"label": "26", "ranges_in": {"waist": [26.0, 27.0], "hips": [36.0, 37.0]}},
-        {"label": "27", "ranges_in": {"waist": [27.0, 28.0], "hips": [37.0, 38.0]}},
         {"label": "28", "ranges_in": {"waist": [28.0, 29.0], "hips": [38.0, 39.0]}},
-        {"label": "29", "ranges_in": {"waist": [29.0, 30.0], "hips": [39.0, 40.0]}},
         {"label": "30", "ranges_in": {"waist": [30.0, 31.0], "hips": [40.0, 41.0]}},
-        {"label": "31", "ranges_in": {"waist": [31.0, 32.0], "hips": [41.0, 42.0]}},
         {"label": "32", "ranges_in": {"waist": [32.0, 33.0], "hips": [42.0, 43.0]}},
-        {"label": "33", "ranges_in": {"waist": [33.0, 34.0], "hips": [43.0, 44.0]}},
         {"label": "34", "ranges_in": {"waist": [34.0, 35.0], "hips": [44.0, 45.0]}}
+      ]
+    },
+    {
+      "brand": "Levi's",
+      "gender": "men",
+      "category": "jeans",
+      "range": "standard",
+      "region": "US",
+      "measurement_type": "body",
+      "source_url": "https://www.levi.com/US/en_US/features/sizechart",
+      "verified_date": "2026-12-31",
+      "verification_status": "verified",
+      "note": "Official Levi's US men's bottoms body chart (natural waist & seat/hips, inches).",
+      "sizes": [
+        {"label": "26", "ranges_in": {"waist": [26.5, 27.0], "hips": [32.5, 33.0]}},
+        {"label": "27", "ranges_in": {"waist": [27.5, 28.0], "hips": [33.5, 34.0]}},
+        {"label": "28", "ranges_in": {"waist": [28.5, 29.0], "hips": [34.5, 35.0]}},
+        {"label": "29", "ranges_in": {"waist": [29.5, 30.0], "hips": [35.5, 36.0]}},
+        {"label": "30", "ranges_in": {"waist": [30.5, 31.0], "hips": [36.5, 37.0]}},
+        {"label": "31", "ranges_in": {"waist": [31.5, 32.0], "hips": [37.5, 38.0]}},
+        {"label": "32", "ranges_in": {"waist": [32.5, 33.0], "hips": [38.5, 39.0]}},
+        {"label": "33", "ranges_in": {"waist": [33.5, 34.0], "hips": [39.5, 40.0]}},
+        {"label": "34", "ranges_in": {"waist": [34.5, 35.0], "hips": [40.5, 41.0]}},
+        {"label": "35", "ranges_in": {"waist": [35.5, 36.0], "hips": [41.5, 42.0]}},
+        {"label": "36", "ranges_in": {"waist": [36.5, 37.5], "hips": [42.5, 43.5]}},
+        {"label": "38", "ranges_in": {"waist": [38.5, 39.5], "hips": [44.5, 45.5]}},
+        {"label": "40", "ranges_in": {"waist": [40.5, 41.5], "hips": [46.5, 47.5]}},
+        {"label": "42", "ranges_in": {"waist": [42.5, 43.5], "hips": [48.5, 49.5]}},
+        {"label": "44", "ranges_in": {"waist": [44.5, 45.5], "hips": [50.5, 51.5]}}
       ]
     }
   ]

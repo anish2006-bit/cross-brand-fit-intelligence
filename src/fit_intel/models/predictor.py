@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,11 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from fit_intel.data.preprocessing import add_derived_features
+from fit_intel.data.preprocessing import (
+    add_derived_features,
+    normalize_category,
+    normalize_cup_size,
+)
 
 LABEL_NAMES = ["small", "fit", "large"]
 
@@ -24,10 +29,34 @@ class FitPredictor:
         self.item_stats: pd.DataFrame | None = None
         self.feature_schema: dict[str, Any] = {}
         self.best_model_info: dict[str, Any] = {}
+        self._known_item_ids: set[str] = set()
         self.models: dict[str, Any] = {}
         self.loaded = False
 
+    def _model_artifact_exists(self, name: str) -> bool:
+        if name == "size_fit_net":
+            return (self.artifacts_dir / "size_fit_net.pt").is_file() and (
+                self.artifacts_dir / "size_fit_net_meta.joblib"
+            ).is_file()
+        if name == "catboost":
+            return (self.artifacts_dir / "catboost.cbm").is_file() or (
+                self.artifacts_dir / "catboost.joblib"
+            ).is_file()
+        return (self.artifacts_dir / f"{name}.joblib").is_file()
+
+    def available_models(self) -> list[str]:
+        dependencies = {
+            "category": None, "majority_baseline": None, "logistic_regression": None,
+            "random_forest": None, "xgboost": "xgboost", "lightgbm": "lightgbm",
+            "catboost": "catboost", "size_fit_net": "torch",
+        }
+        return [
+            name for name, package in dependencies.items()
+            if self._model_artifact_exists(name) and (not package or find_spec(package))
+        ]
+
     def load(self) -> bool:
+        self.loaded = False
         prep_path = self.artifacts_dir / "preprocessor.joblib"
         stats_path = self.artifacts_dir / "train_item_stats.parquet"
         schema_path = self.artifacts_dir / "feature_schema.json"
@@ -42,12 +71,13 @@ class FitPredictor:
 
         self.preprocessor = joblib.load(prep_path)
         self.item_stats = pd.read_parquet(stats_path)
+        self._known_item_ids = set(self.item_stats["item_id"].astype(str))
         self.feature_schema = json.loads(schema_path.read_text(encoding="utf-8"))
         self.best_model_info = json.loads(best_path.read_text(encoding="utf-8"))
+        if list(self.preprocessor.get_feature_names_out()) != self.feature_schema["feature_names"]:
+            return False
         best = self.best_model_info["best_model"]
-        if not (
-            self.artifacts_dir / (best + (".pt" if best == "size_fit_net" else ".joblib"))
-        ).is_file():
+        if best not in self.available_models():
             return False
         self.loaded = True
         return True
@@ -56,18 +86,25 @@ class FitPredictor:
         if not self.loaded and not self.load():
             raise RuntimeError("Model artifacts not found. Run -m scripts.bootstrap first.")
         name = model_name or self.best_model_info["best_model"]
-        if name not in {
-            "category",
-            "majority_baseline",
-            "logistic_regression",
-            "random_forest",
-            "xgboost",
-            "lightgbm",
-            "size_fit_net",
-        }:
+        if name not in self.available_models():
             raise ValueError("Unsupported model")
         if name in self.models:
             return name, self.models[name]
+
+        if name == "catboost":
+            cbm_path = self.artifacts_dir / "catboost.cbm"
+            if cbm_path.is_file():
+                from catboost import CatBoostClassifier
+
+                clf = CatBoostClassifier()
+                clf.load_model(str(cbm_path))
+                self.models[name] = clf
+                return name, clf
+            joblib_path = self.artifacts_dir / "catboost.joblib"
+            if joblib_path.is_file():
+                clf = joblib.load(joblib_path)
+                self.models[name] = clf
+                return name, clf
 
         joblib_path = self.artifacts_dir / f"{name}.joblib"
         if joblib_path.exists():
@@ -113,7 +150,7 @@ class FitPredictor:
 
         assert self.item_stats is not None
         item_id_clean = str(item_id).strip() if item_id else "__unseen_item__"
-        known_item = item_id_clean in set(self.item_stats["item_id"].astype(str))
+        known_item = item_id_clean in self._known_item_ids
 
         raw_row = pd.DataFrame(
             [
@@ -126,8 +163,8 @@ class FitPredictor:
                     "height_in": np.nan if height_in is None else float(height_in),
                     "shoe_size_us": np.nan if shoe_size_us is None else float(shoe_size_us),
                     "size_num": float(size_num),
-                    "cup_size_clean": str(cup_size or "unknown").strip().lower(),
-                    "category_clean": str(category or "unknown").strip().lower(),
+                    "cup_size_clean": normalize_cup_size(None if not cup_size or cup_size.strip().lower() == "unknown" else cup_size),
+                    "category_clean": normalize_category(category),
                 }
             ]
         )
@@ -135,7 +172,9 @@ class FitPredictor:
         feat_df = add_derived_features(
             raw_row, self.item_stats, self.feature_schema["global_medians"]
         )
-        if not known_item and not model_name and (self.artifacts_dir / "category.joblib").is_file():
+        if model_name == "auto":
+            model_name = None
+        if not known_item and not model_name:
             model_name = "category"
         chosen_name, model_obj = self._get_model(model_name)
         warnings: list[str] = []
@@ -157,6 +196,14 @@ class FitPredictor:
         if missing_count >= 2:
             warnings.append(
                 f"{missing_count} core measurements missing; imputed using training-set medians."
+            )
+        if waist_in is not None and hips_in is not None and waist_in > hips_in + 6.0:
+            warnings.append(
+                "Conflicting body measurements: waist exceeds hips by more than 6 in. Verify units and inputs."
+            )
+        if bust_in is not None and bra_size_num is not None and abs(bust_in - bra_size_num) > 12.0:
+            warnings.append(
+                "Conflicting body measurements: bust and bra band differ by more than 12 in. Verify inputs."
             )
 
         if chosen_name == "size_fit_net":
@@ -191,20 +238,38 @@ class FitPredictor:
             local_shap: list[dict[str, Any]] = []
         else:
             X = prep.transform(feat_df)
-            probs = model_obj.predict_proba(X)[0]
+            if chosen_name == "catboost":
+                # Pin single thread for deterministic, safe concurrent serving on Windows & containers
+                probs = model_obj.predict_proba(X, thread_count=1)[0]
+            else:
+                probs = model_obj.predict_proba(X)[0]
             local_shap = []
-            if include_shap and chosen_name in {"lightgbm", "xgboost", "random_forest"}:
+            if include_shap and chosen_name in {"lightgbm", "xgboost", "random_forest", "catboost"}:
                 try:
-                    import shap
-
-                    explainer = shap.TreeExplainer(model_obj)
-                    sv = explainer.shap_values(X)
                     pred_idx = int(np.argmax(probs))
-                    if isinstance(sv, list):
-                        row_sv = np.asarray(sv[pred_idx])[0]
+                    if chosen_name == "catboost":
+                        # Use CatBoost's native exact ShapValues calculator to avoid a native access
+                        # violation in shap.TreeExplainer when parsing CatBoost trees on Windows.
+                        from catboost import Pool
+
+                        sv_cb = np.asarray(
+                            model_obj.get_feature_importance(
+                                Pool(X), type="ShapValues", thread_count=1
+                            )
+                        )
+                        row_sv = (
+                            sv_cb[0, pred_idx, :-1] if sv_cb.ndim == 3 else sv_cb[0, :-1]
+                        )
                     else:
-                        arr = np.asarray(sv)
-                        row_sv = arr[0, :, pred_idx] if arr.ndim == 3 else arr[0]
+                        import shap
+
+                        explainer = shap.TreeExplainer(model_obj)
+                        sv = explainer.shap_values(X)
+                        if isinstance(sv, list):
+                            row_sv = np.asarray(sv[pred_idx])[0]
+                        else:
+                            arr = np.asarray(sv)
+                            row_sv = arr[0, :, pred_idx] if arr.ndim == 3 else arr[0]
                     fnames = self.feature_schema["feature_names"]
                     top_idx = np.argsort(np.abs(row_sv))[::-1][:8]
                     local_shap = [

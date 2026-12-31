@@ -114,6 +114,7 @@ class ReviewSearchIndex:
         self.faiss_index: Any = None
         self.dense_embeddings: np.ndarray | None = None
         self.embedding_model_name: str | None = None
+        self.recommended_dense_backend: str = "numpy_cosine"
         self._st_model: Any = None
 
     def build(
@@ -220,6 +221,8 @@ class ReviewSearchIndex:
                 numpy_ms = (time.perf_counter() - t_n0) * 1000 / len(q_vec)
 
                 np.testing.assert_allclose(scores, top, atol=1e-5)
+                recommended_backend = "numpy_cosine" if numpy_ms <= faiss_ms else "faiss"
+                self.recommended_dense_backend = recommended_backend
                 report.update(
                     {
                         "dense_enabled": True,
@@ -229,10 +232,11 @@ class ReviewSearchIndex:
                         "dense_build_time_s": round(dense_build_s, 3),
                         "faiss_avg_query_ms": round(faiss_ms, 4),
                         "numpy_cosine_avg_query_ms": round(numpy_ms, 4),
+                        "recommended_dense_backend": recommended_backend,
                     }
                 )
             except Exception as exc:
-                report["dense_error"] = str(exc)
+                report["dense_error"] = type(exc).__name__
 
         (self.faiss_dir / "index_report.json").write_text(
             json.dumps(report, indent=2), encoding="utf-8"
@@ -254,19 +258,46 @@ class ReviewSearchIndex:
         if report_path.exists():
             rep = json.loads(report_path.read_text(encoding="utf-8"))
             self.embedding_model_name = rep.get("embedding_model")
+            self.recommended_dense_backend = rep.get("recommended_dense_backend") or (
+                "numpy_cosine"
+                if (
+                    rep.get("numpy_cosine_avg_query_ms") is not None
+                    and rep.get("faiss_avg_query_ms") is not None
+                    and rep["numpy_cosine_avg_query_ms"] <= rep["faiss_avg_query_ms"]
+                )
+                else "faiss"
+            )
 
         emb_path = self.faiss_dir / "dense_embeddings.npy"
-        faiss_path = self.faiss_dir / "reviews.faiss"
-        if self.embedding_model_name and emb_path.exists() and faiss_path.exists():
+        if self.embedding_model_name and emb_path.exists():
             try:
-                import faiss
-
                 self.dense_embeddings = np.load(emb_path)
-                self.faiss_index = faiss.read_index(str(faiss_path))
             except Exception:
                 self.dense_embeddings = None
-                self.faiss_index = None
+        # Only eagerly load FAISS if the benchmark selected it (or lazily on method='faiss').
+        faiss_path = self.faiss_dir / "reviews.faiss"
+        if (
+            self.embedding_model_name
+            and faiss_path.exists()
+            and self.recommended_dense_backend == "faiss"
+        ):
+            self._ensure_faiss_index()
         return True
+
+    def _ensure_faiss_index(self) -> bool:
+        if self.faiss_index is not None:
+            return True
+        faiss_path = self.faiss_dir / "reviews.faiss"
+        if not (self.embedding_model_name and faiss_path.exists()):
+            return False
+        try:
+            import faiss
+
+            self.faiss_index = faiss.read_index(str(faiss_path))
+            return True
+        except Exception:
+            self.faiss_index = None
+            return False
 
     def search(
         self,
@@ -315,10 +346,14 @@ class ReviewSearchIndex:
             }
 
         t0 = time.perf_counter()
+        has_dense_vectors = (
+            self.dense_embeddings is not None and self.embedding_model_name is not None
+        )
+        has_faiss_file = (self.faiss_dir / "reviews.faiss").exists()
         use_dense = (
             method in {"faiss", "auto"}
-            and self.faiss_index is not None
             and self.embedding_model_name is not None
+            and (has_dense_vectors or has_faiss_file)
         )
         method_used = "tfidf_cosine"
         warning = (
@@ -337,18 +372,33 @@ class ReviewSearchIndex:
                     [query], convert_to_numpy=True, normalize_embeddings=True
                 ).astype(np.float32)
 
-                if len(valid_indices) == len(self.metadata_df):
+                unfiltered = len(valid_indices) == len(self.metadata_df)
+                prefer_faiss = (method == "faiss") or (
+                    method == "auto" and self.recommended_dense_backend == "faiss"
+                )
+                if unfiltered and prefer_faiss and self._ensure_faiss_index():
                     scores, idxs = self.faiss_index.search(q_emb, min(top_k, len(self.metadata_df)))
                     top_indices = idxs[0]
                     top_scores = scores[0]
                     method_used = "faiss_minilm"
-                else:
-                    sub_emb = self.dense_embeddings[valid_indices]
+                elif has_dense_vectors:
+                    assert self.dense_embeddings is not None
+                    sub_emb = (
+                        self.dense_embeddings
+                        if unfiltered
+                        else self.dense_embeddings[valid_indices]
+                    )
                     sims = (q_emb @ sub_emb.T).ravel()
-                    order = np.argsort(sims)[::-1][:top_k]
-                    top_indices = valid_indices[order]
+                    k = min(top_k, len(sims))
+                    part = np.argpartition(sims, -k)[-k:]
+                    order = part[np.argsort(sims[part])[::-1]]
+                    top_indices = order if unfiltered else valid_indices[order]
                     top_scores = sims[order]
-                    method_used = "minilm_cosine_filtered"
+                    method_used = (
+                        "minilm_numpy_cosine" if unfiltered else "minilm_cosine_filtered"
+                    )
+                else:
+                    raise RuntimeError("Dense embeddings unavailable")
             except Exception:
                 warning = "Encoder unavailable, using TF-IDF."
                 use_dense = False

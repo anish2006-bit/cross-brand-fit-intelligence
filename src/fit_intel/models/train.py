@@ -335,52 +335,53 @@ def run_benchmark(
             )
         )
     except Exception as exc:
-        print(f"[SKIP] XGBoost unavailable: {exc}")
+        print(f"[SKIP] XGBoost unavailable: {type(exc).__name__}")
 
-    try:
-        from lightgbm import LGBMClassifier
+    if not compact:
+        try:
+            from lightgbm import LGBMClassifier
 
-        models_spec.append(
-            (
-                "lightgbm",
-                LGBMClassifier(
-                    n_estimators=300,
-                    num_leaves=31,
-                    learning_rate=0.06,
-                    subsample=0.85,
-                    colsample_bytree=0.85,
-                    class_weight="balanced",
-                    n_jobs=4,
-                    random_state=seed,
-                    verbose=-1,
-                ),
-                False,
+            models_spec.append(
+                (
+                    "lightgbm",
+                    LGBMClassifier(
+                        n_estimators=300,
+                        num_leaves=31,
+                        learning_rate=0.06,
+                        subsample=0.85,
+                        colsample_bytree=0.85,
+                        class_weight="balanced",
+                        n_jobs=4,
+                        random_state=seed,
+                        verbose=-1,
+                    ),
+                    False,
+                )
             )
-        )
-    except Exception as exc:
-        print(f"[SKIP] LightGBM unavailable: {exc}")
+        except Exception as exc:
+            print(f"[SKIP] LightGBM unavailable: {type(exc).__name__}")
 
-    try:
-        from catboost import CatBoostClassifier
+        try:
+            from catboost import CatBoostClassifier
 
-        models_spec.append(
-            (
-                "catboost",
-                CatBoostClassifier(
-                    iterations=350,
-                    depth=6,
-                    learning_rate=0.08,
-                    auto_class_weights="Balanced",
-                    loss_function="MultiClass",
-                    random_seed=seed,
-                    thread_count=4,
-                    verbose=0,
-                ),
-                False,
+            models_spec.append(
+                (
+                    "catboost",
+                    CatBoostClassifier(
+                        iterations=350,
+                        depth=6,
+                        learning_rate=0.08,
+                        auto_class_weights="Balanced",
+                        loss_function="MultiClass",
+                        random_seed=seed,
+                        thread_count=4,
+                        verbose=0,
+                    ),
+                    False,
+                )
             )
-        )
-    except Exception as exc:
-        print(f"[SKIP] CatBoost unavailable: {exc}")
+        except Exception as exc:
+            print(f"[SKIP] CatBoost unavailable: {type(exc).__name__}")
 
     if compact:
         models_spec = [m for m in models_spec if m[0] == "xgboost"]
@@ -427,6 +428,9 @@ def run_benchmark(
             f"TEST macro_f1={test_m['macro_f1']:.4f} | time={train_s:.2f}s"
         )
         joblib.dump(clf, artifacts_dir / f"{name}.joblib")
+        if name == "catboost":
+            # Save native cross-platform CatBoost model for reliable serving across versions/OS
+            clf.save_model(str(artifacts_dir / "catboost.cbm"))
 
     # PyTorch SizeFitNet (MIT-adapted)
     sfnet_history: list[dict[str, float]] = []
@@ -477,15 +481,17 @@ def run_benchmark(
 
     # Select best model strictly on VALIDATION macro F1 (excluding majority baseline if others exist)
     ranked = sorted(results, key=lambda r: r["val"]["macro_f1"], reverse=True)
-    best_model_name = next(r["model"] for r in ranked if r["model"] != "catboost")
+    best_model_name = ranked[0]["model"]
 
     # Best tree model for SHAP explanations
-    tree_candidates = [r for r in ranked if r["model"] in {"lightgbm", "xgboost", "random_forest"}]
+    tree_candidates = [
+        r for r in ranked if r["model"] in {"lightgbm", "xgboost", "random_forest", "catboost"}
+    ]
     best_tree_name = tree_candidates[0]["model"] if tree_candidates else None
 
     # Secondary unseen-product evaluation using the best tabular model (quick leak-free check)
     unseen_item_eval: dict[str, Any] = {}
-    if not compact and best_tree_name and "item_split" in df.columns:
+    if "lightgbm" in trained_objects and "item_split" in df.columns:
         print("\n[EVAL] Unseen-product check using lightgbm_cold_start_items ...")
         it_tr = df.loc[df["item_split"] == "train"].reset_index(drop=True)
         it_te = df.loc[df["item_split"] == "test"].reset_index(drop=True)
@@ -536,37 +542,24 @@ def run_benchmark(
     shap_summary: dict[str, Any] = {}
     if best_tree_name and best_tree_name in trained_objects:
         try:
-            import shap
+            from fit_intel.explain.shap_explain import compute_global_shap
 
             sample_n = min(400, len(X_val))
             rng = np.random.default_rng(seed)
             sidx = rng.choice(len(X_val), size=sample_n, replace=False)
             X_sample = X_val[sidx]
-            explainer = shap.TreeExplainer(trained_objects[best_tree_name])
-            shap_vals = explainer.shap_values(X_sample)
-            # Handle both list-of-arrays and 3D ndarray across SHAP versions
-            if isinstance(shap_vals, list):
-                mean_abs = np.mean([np.abs(sv).mean(axis=0) for sv in shap_vals], axis=0)
-            else:
-                sv = np.asarray(shap_vals)
-                mean_abs = np.abs(sv).mean(axis=(0, 2)) if sv.ndim == 3 else np.abs(sv).mean(axis=0)
-            top_order = np.argsort(mean_abs)[::-1][:18]
             shap_summary = {
                 "model": best_tree_name,
                 "sample_size": sample_n,
-                "features": [
-                    {
-                        "feature": feature_names[int(i)],
-                        "mean_abs_shap": round(float(mean_abs[int(i)]), 5),
-                    }
-                    for i in top_order
-                ],
+                "features": compute_global_shap(
+                    trained_objects[best_tree_name], X_sample, feature_names, top_k=18
+                ),
             }
             (artifacts_dir / "shap_global.json").write_text(
                 json.dumps(shap_summary, indent=2), encoding="utf-8"
             )
         except Exception as exc:
-            shap_summary = {"error": str(exc)}
+            shap_summary = {"error": type(exc).__name__}
 
     summary = {
         "best_model_by_val_macro_f1": best_model_name,
