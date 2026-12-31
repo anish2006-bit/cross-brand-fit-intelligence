@@ -64,13 +64,16 @@ def get_predictor() -> FitPredictor:
 @st.cache_data
 def load_clean_data() -> pd.DataFrame | None:
     pq = settings.data_processed_dir / "modcloth_clean.parquet"
-    return pd.read_parquet(pq) if pq.exists() else None
+    return pd.read_parquet(pq, columns=["item_id", "user_id", "fit", "fit_label", "category_clean", "waist_in", "size_num"]) if pq.exists() else None
 
 
 @st.cache_data
 def load_reviews_data() -> pd.DataFrame | None:
     pq = settings.data_processed_dir / "modcloth_reviews.parquet"
-    return pd.read_parquet(pq) if pq.exists() else None
+    if not pq.exists():
+        return None
+    reviews = pd.read_parquet(pq, columns=["review_text_clean"])
+    return reviews.sample(n=min(5000, len(reviews)), random_state=42)
 
 
 @st.cache_data
@@ -88,15 +91,50 @@ def cached_product_summary(_df: pd.DataFrame, min_rev: int) -> pd.DataFrame:
     return compute_product_fit_summary(_df, min_reviews=min_rev)
 
 
+API_URL = settings.api_base_url.rstrip("/")
+CONNECT_HELP = (
+    "Cannot reach the Fit API. On Windows run start.cmd from the project folder. "
+    "For a remote API, check API_BASE_URL and restart Streamlit."
+)
+
+
+def backend_status():
+    try:
+        response = httpx.get(API_URL + "/ready", timeout=5)
+        if response.status_code == 503:
+            return None, "API reachable but serving artifacts are missing. Check the backend build."
+        response.raise_for_status()
+        info = response.json()
+        if info.get("status") == "ready" and info.get("models"):
+            return info, ""
+        return None, "Unexpected readiness response. Check API_BASE_URL and restart the updated API."
+    except httpx.TimeoutException:
+        return None, "API readiness timed out. Wait for startup and recheck the connection."
+    except httpx.HTTPStatusError as exc:
+        return None, f"API readiness returned HTTP {exc.response.status_code}. Check API_BASE_URL."
+    except (ValueError, AttributeError, httpx.HTTPError, httpx.InvalidURL):
+        return None, CONNECT_HELP
+
+
 def post(route, payload):
     try:
-        response = httpx.post(settings.api_base_url.rstrip("/") + route, json=payload, timeout=90)
+        response = httpx.post(API_URL + route, json=payload, timeout=90)
         if response.is_error:
-            st.error(response.json().get("detail", "Request failed"))
+            detail = {
+                400: "Invalid input or unavailable model. Recheck the API.",
+                422: "Check the input ranges, units and required fields.",
+                429: "Request limit reached. Wait a minute and retry.",
+                503: "Database unavailable, feedback not persisted." if route == "/feedback"
+                else "Service unavailable. Recheck API readiness.",
+            }.get(response.status_code, f"Request failed (HTTP {response.status_code})")
+            st.error(detail)
             st.stop()
         return response.json()
-    except httpx.HTTPError:
-        st.error("Fit API unavailable. Check API_BASE_URL.")
+    except httpx.TimeoutException:
+        st.error("API request timed out. Recheck the backend before retrying.")
+        st.stop()
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        st.error(CONNECT_HELP)
         st.stop()
 
 
@@ -126,7 +164,14 @@ page = st.sidebar.radio(
 )
 
 st.sidebar.markdown("---")
-st.sidebar.markdown("**System Status**")
+st.sidebar.markdown("**Prediction API**")
+st.sidebar.button("Recheck API")
+backend, connection_error = backend_status()
+if backend:
+    st.sidebar.success("API ready")
+else:
+    st.sidebar.warning(connection_error)
+st.sidebar.markdown("**Local dashboard files**")
 st.sidebar.write(f"- Dataset: {'✅ Ready' if df_clean is not None else '⚠️ Missing'}")
 st.sidebar.write(f"- ML Models: {'✅ Ready' if predictor.loaded else '⚠️ Not trained'}")
 st.sidebar.write(
@@ -207,28 +252,14 @@ elif page == "Personalized Fit Prediction":
         "Predicts whether a selected garment size will run **small**, **fit**, or **large** for an unseen customer."
     )
 
-    if not predictor.loaded:
-        st.warning("Trained ML artifacts not found. Run `python scripts/run_pipeline.py` first.")
+    if not backend:
+        st.error(connection_error)
         st.stop()
 
-    available_models = (
-        [m["model"] for m in benchmark["models"]]
-        if benchmark
-        else [predictor.best_model_info["best_model"]]
-    )
-    available_models = ["auto"] + [
-        m
-        for m in available_models
-        if m != "catboost"
-        if (settings.artifacts_dir / (m + (".pt" if m == "size_fit_net" else ".joblib"))).exists()
-    ]
+    available_models = ["auto", *backend["models"]]
     default_model = "auto"
-    available_cats = predictor.feature_schema.get(
-        "available_categories", ["dresses", "tops", "bottoms", "outerwear"]
-    )
-    available_cups = predictor.feature_schema.get(
-        "available_cup_sizes", ["unknown", "a", "b", "c", "d", "dd/e"]
-    )
+    available_cats = backend["categories"]
+    available_cups = backend["cups"]
 
     unit = st.selectbox("Measurement unit", ["in", "cm"], index=0)
     with st.form("fit_pred_form"):
@@ -346,13 +377,13 @@ elif page == "Personalized Fit Prediction":
                 st.plotly_chart(fig_s, width="stretch")
             else:
                 st.caption(
-                    "Local SHAP contributions are shown for tree-based models (XGBoost, LightGBM, Random Forest)."
+                    "Local SHAP contributions are shown for tree-based models (XGBoost, LightGBM, Random Forest, CatBoost)."
                 )
 
             for w in res["warnings"]:
                 st.warning(w)
-        except Exception as exc:
-            st.error(f"Prediction failed: {exc}")
+        except Exception:
+            st.error("Prediction unavailable. Check the API and model artifacts.")
 
 
 elif page == "Cross-Brand Size Comparison":
@@ -430,6 +461,7 @@ elif page == "Cross-Brand Size Comparison":
                     {
                         "Brand": r["brand"],
                         "Category": r["category"],
+                        "Range": r.get("range", "standard"),
                         "Chart Type": r["measurement_type"],
                         "Recommended Size": r["recommended_size"],
                         "Alternative": r["alternative_size"] or "—",
@@ -437,6 +469,7 @@ elif page == "Cross-Brand Size Comparison":
                         if intl
                         else "—",
                         "Uncertainty": r["uncertainty"],
+                        "Verified": r.get("verified_date") or "unverified",
                         "Official Source": r["source_url"],
                     }
                 )
@@ -504,10 +537,23 @@ elif page == "Product & Review Intelligence":
 
     st.markdown("---")
     st.subheader("Similar Review Retrieval (TF-IDF / MiniLM + FAISS)")
-    if nlp_report:
+    dense = bool(nlp_report and nlp_report.get("dense_enabled"))
+    if nlp_report and not dense:
+        st.caption(f"TF-IDF search over {nlp_report['num_reviews_indexed']:,} training reviews.")
+    elif dense:
+        rec_backend = nlp_report.get("recommended_dense_backend") or (
+            "numpy_cosine"
+            if (
+                nlp_report.get("numpy_cosine_avg_query_ms") is not None
+                and nlp_report.get("faiss_avg_query_ms") is not None
+                and nlp_report["numpy_cosine_avg_query_ms"] <= nlp_report["faiss_avg_query_ms"]
+            )
+            else "faiss"
+        )
         st.caption(
             f"Indexed {nlp_report.get('num_reviews_indexed', 0):,} train-split reviews · "
-            f"Dense FAISS enabled: `{nlp_report.get('dense_enabled', False)}` · "
+            f"Dense enabled: `{nlp_report.get('dense_enabled', False)}` · "
+            f"Auto backend: `{rec_backend}` · "
             f"FAISS avg query: `{nlp_report.get('faiss_avg_query_ms', 'N/A')} ms` vs "
             f"NumPy cosine: `{nlp_report.get('numpy_cosine_avg_query_ms', 'N/A')} ms`"
         )
@@ -516,7 +562,7 @@ elif page == "Product & Review Intelligence":
     query = c1.text_input(
         "Search historical customer reviews", value="tight in the waist and bust runs small"
     )
-    method = c2.selectbox("Method", ["auto", "faiss", "tfidf"], index=0)
+    method = c2.selectbox("Method", ["auto", "faiss", "tfidf"] if dense else ["tfidf"], index=0)
     top_k = c3.slider("Results", 3, 15, 5)
 
     product = st.text_input("Filter reviews by item ID").strip()
@@ -542,7 +588,7 @@ elif page == "Product & Review Intelligence":
     if df_reviews is not None:
         st.subheader("Fit Aspect Prevalence (Sample of 5,000 Reviews)")
         asp = summarize_aspects(
-            df_reviews.sample(n=min(5000, len(df_reviews)), random_state=42)["review_text_clean"]
+            df_reviews["review_text_clean"]
         )
         asp_df = pd.DataFrame({"Aspect": list(asp.keys()), "Mentions": list(asp.values())})
         st.plotly_chart(
@@ -686,7 +732,7 @@ elif page == "Dataset & Methodology":
         """
         - **SizeFitNet (`SFNet` / `SkipBlock`)**: Adapted from [HareeshBahuleyan/size-fit-net](https://github.com/HareeshBahuleyan/size-fit-net) (MIT License, Copyright © 2020 Hareesh Bahuleyan).
         - **Datasets**: UCSD McAuley Lab public academic clothing fit datasets ([ModCloth & Rent the Runway](https://cseweb.ucsd.edu/~jmcauley/datasets.html#clothing_fit)).
-        - **Brand Size Charts**: Nike Women's/Men's Tops, Uniqlo Women's Body Chart, Levi's Women's Jeans (source URLs shown in the comparison table).
+        - **Brand Size Charts**: Nike Women's (Standard & Plus) / Men's Tops, Adidas Women's / Men's Tops, H&M Women's Tops, Uniqlo Women's Body Chart (metric snapshot with regional-variance note), and Levi's Women's / Men's Jeans (source URLs and verification dates shown in the comparison table). Zara is intentionally omitted because it uses dynamic per-product widgets rather than a single official static chart.
         """
     )
 
@@ -694,20 +740,34 @@ elif page == "Dataset & Methodology":
 elif page == "Feedback":
     st.title("Submit Fit Feedback")
     try:
-        health = httpx.get(settings.api_base_url.rstrip("/") + "/health", timeout=10).json()[
+        health = httpx.get(settings.api_base_url.rstrip("/") + "/health", timeout=90).raise_for_status().json()[
             "mongodb"
         ]
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
         st.error("API unavailable")
         st.stop()
     if health["connected"]:
         st.success(
             f"MongoDB connected (`{health['database']}`, {health['feedback_count']} feedback entries stored)."
         )
+        try:
+            agg_resp = httpx.get(
+                settings.api_base_url.rstrip("/") + "/feedback/summary", timeout=10
+            )
+            if agg_resp.is_success:
+                agg = agg_resp.json()
+                st.caption(
+                    f"Aggregate counts (no individual feedback exposed): "
+                    f"small={agg['actual_fit_counts']['small']}, "
+                    f"fit={agg['actual_fit_counts']['fit']}, "
+                    f"large={agg['actual_fit_counts']['large']}"
+                )
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
+            pass
     else:
         st.warning(
             "MongoDB is not reachable right now. Feedback submissions will NOT be falsely simulated as saved. "
-            f"Configure `MONGODB_URI` or start local MongoDB. Details: `{health.get('error', '')}`"
+            "Configure MONGODB_URI on the backend or start local MongoDB."
         )
 
     with st.form("feedback_form"):
@@ -734,5 +794,5 @@ elif page == "Feedback":
                 },
             )
             st.success(f"Saved to MongoDB! Document ID: `{saved['id']}`")
-        except RuntimeError as exc:
-            st.error(str(exc))
+        except RuntimeError:
+            st.error("Feedback could not be saved. Check the API and MongoDB.")
