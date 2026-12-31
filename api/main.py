@@ -58,10 +58,13 @@ rate_limiter = SlidingWindowRateLimiter(
 async def lifespan(_app: FastAPI):
     configure_safe_logging(settings.log_level)
     logger.info(
-        "API starting (env=%s, mongo_target=%s, db=%s)",
+        "API starting (env=%s, mongo_target=%s, db=%s, is_atlas=%s, tls_mode=%s, quoted_uri=%s)",
         settings.app_env,
         feedback_store.target_display,
         settings.mongodb_db_name,
+        feedback_store.is_atlas,
+        feedback_store.tls_mode,
+        feedback_store.has_surrounding_quotes,
     )
     yield
     feedback_store.close()

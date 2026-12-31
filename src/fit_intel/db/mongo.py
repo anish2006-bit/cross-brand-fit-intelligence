@@ -5,25 +5,36 @@ from __future__ import annotations
 import hashlib
 import logging
 import ssl
+import sys
 import threading
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
-# Inject OS trust store BEFORE importing pymongo so strict TLS verification works cleanly
-# with Windows/corporate/AV root CAs and avoids RecursionError when pymongo accesses ssl.SSLContext.
-try:
-    import truststore as _truststore
+from fit_intel.security import redact_mongo_uri, sanitize_text
 
-    if ssl.SSLContext.__module__ == "ssl":
-        _truststore.inject_into_ssl()
-except ImportError:
-    _truststore = None
+# Inject OS trust store ONLY on Windows BEFORE importing pymongo so strict TLS verification
+# handles Windows/corporate/AV root CAs cleanly without RecursionError. On Linux (Docker/Render),
+# pass `certifi.where()` explicitly to MongoClient without globally monkeypatching ssl.SSLContext.
+_truststore = None
+if sys.platform == "win32":
+    try:
+        import truststore as _truststore
+
+        if ssl.SSLContext.__module__ == "ssl":
+            _truststore.inject_into_ssl()
+    except ImportError:
+        _truststore = None
 
 from pymongo import ASCENDING, MongoClient  # noqa: E402
-from pymongo.errors import PyMongoError  # noqa: E402
-
-from fit_intel.security import redact_mongo_uri, sanitize_text
+from pymongo.errors import (  # noqa: E402
+    ConfigurationError,
+    ConnectionFailure,
+    InvalidURI,
+    OperationFailure,
+    PyMongoError,
+    ServerSelectionTimeoutError,
+)
 
 logger = logging.getLogger("fit_intel.db")
 
@@ -37,6 +48,41 @@ ALLOWED_FEEDBACK_FIELDS = {
     "actual_fit",
     "comment",
 }
+
+
+def classify_mongo_error(exc: Exception) -> tuple[str, int | None]:
+    """Classify a MongoDB/TLS/URI error into a safe category without exposing secrets or raw text."""
+    code = getattr(exc, "code", None)
+    code_int = int(code) if isinstance(code, int) else None
+    msg = str(exc).lower()
+
+    if "unsafe tls configuration" in msg:
+        return "unsafe_tls_option", code_int
+    if isinstance(exc, InvalidURI) or "invalid uri" in msg or "must be escaped" in msg:
+        return "invalid_uri", code_int
+    if isinstance(exc, OperationFailure) or "authentication failed" in msg or "bad auth" in msg or code_int in {18, 8000}:
+        if code_int in {18, 8000} or "auth" in msg:
+            return "auth_failed", code_int
+        return "database_operation_failed", code_int
+    if "certificate_verify_failed" in msg or "certificate verify failed" in msg:
+        return "tls_certificate_verify_failed", code_int
+    if "tlsv1_alert_internal_error" in msg or "ssl" in msg or "tls" in msg:
+        return "tls_handshake_failed", code_int
+    if "dnspython" in msg or "no module named 'dns'" in msg:
+        return "missing_dnspython", code_int
+    if "resolution lifetime" in msg or "dns" in msg or "srv" in msg or "nodename nor servname" in msg or "name or service not known" in msg:
+        return "dns_srv_resolution_failed", code_int
+    if "connection refused" in msg:
+        return "connection_refused", code_int
+    if isinstance(exc, ServerSelectionTimeoutError):
+        return "server_selection_timeout", code_int
+    if isinstance(exc, ConnectionFailure) and "timed out" in msg:
+        return "network_timeout", code_int
+    if isinstance(exc, ConfigurationError):
+        return "configuration_error", code_int
+    if isinstance(exc, (ValueError, TypeError)):
+        return "invalid_uri_or_option", code_int
+    return "unknown_mongo_error", code_int
 
 
 class FeedbackStore:
@@ -54,7 +100,7 @@ class FeedbackStore:
         max_idle_time_ms: int = 60000,
         app_name: str = "cross-brand-fit-intelligence",
     ) -> None:
-        self._uri = uri
+        self._uri = (uri or "").strip()
         self.db_name = db_name
         self.timeout_ms = int(timeout_ms)
         self.connect_timeout_ms = int(connect_timeout_ms or timeout_ms)
@@ -64,9 +110,49 @@ class FeedbackStore:
         self.max_idle_time_ms = max(1000, int(max_idle_time_ms))
         self.app_name = app_name
         self._client: MongoClient | None = None
+        self._ever_connected = False
         self._indexes_ensured = False
         self._fit_history_indexes_ensured = False
         self._lock = threading.Lock()
+
+    @property
+    def tls_mode(self) -> str:
+        if not self.is_atlas:
+            return "default_non_srv"
+        return "truststore_os" if (sys.platform == "win32" and _truststore is not None) else "certifi"
+
+    @property
+    def has_surrounding_quotes(self) -> bool:
+        return len(self._uri) >= 2 and self._uri[0] == self._uri[-1] and self._uri[0] in {"'", '"'}
+
+    def _log_mongo_error(self, op: str, exc: Exception) -> None:
+        category, code = classify_mongo_error(exc)
+        logger.warning(
+            "MongoDB %s failed (category=%s, error_type=%s, code=%s, target=%s, db=%s, tls_mode=%s, quoted_uri=%s)",
+            op,
+            category,
+            type(exc).__name__,
+            code if code is not None else "none",
+            self.target_display,
+            self.db_name,
+            self.tls_mode,
+            self.has_surrounding_quotes,
+        )
+
+    def _reset_unhealthy_client(self, exc: Exception) -> None:
+        """Close and clear client if it has never connected or hit an auth/config/TLS error."""
+        category, _ = classify_mongo_error(exc)
+        permanent_ish = category in {
+            "auth_failed",
+            "configuration_error",
+            "invalid_uri",
+            "unsafe_tls_option",
+            "tls_certificate_verify_failed",
+            "tls_handshake_failed",
+            "dns_srv_resolution_failed",
+        }
+        if not self._ever_connected or permanent_ish:
+            self.close()
 
     def __repr__(self) -> str:
         return (
@@ -103,11 +189,11 @@ class FeedbackStore:
                     "appname": self.app_name,
                 }
                 # Enforce strict TLS verification for Atlas SRV connections (NEVER disable SSL verification).
-                # OS trust store is injected above via `truststore` before importing pymongo;
-                # fall back to `certifi` only if `truststore` is unavailable.
+                # On Windows, truststore OS store was injected before importing pymongo.
+                # On Linux (Docker/Render), pass certifi's CA bundle directly without global monkeypatching.
                 if self.is_atlas:
                     kwargs["tls"] = True
-                    if _truststore is None:
+                    if not (sys.platform == "win32" and _truststore is not None):
                         try:
                             import certifi
 
@@ -124,11 +210,12 @@ class FeedbackStore:
                     self._client.close()
                 finally:
                     self._client = None
+                    self._ever_connected = False
                     self._indexes_ensured = False
                     self._fit_history_indexes_ensured = False
 
     def health(self) -> dict[str, Any]:
-        if not self._uri or not self._uri.strip():
+        if not self._uri:
             return {
                 "connected": False,
                 "database": self.db_name,
@@ -139,18 +226,16 @@ class FeedbackStore:
             client.admin.command("ping")
             db = client[self.db_name]
             count = db["feedback"].count_documents({}, maxTimeMS=self.socket_timeout_ms)
+            self._ever_connected = True
             return {
                 "connected": True,
                 "database": self.db_name,
                 "feedback_count": int(count),
                 "is_atlas": self.is_atlas,
             }
-        except (PyMongoError, ValueError, TypeError):
-            logger.warning(
-                "MongoDB health check failed (target=%s, db=%s)",
-                self.target_display,
-                self.db_name,
-            )
+        except (PyMongoError, ValueError, TypeError) as exc:
+            self._log_mongo_error("health check", exc)
+            self._reset_unhealthy_client(exc)
             return {
                 "connected": False,
                 "database": self.db_name,
@@ -203,12 +288,9 @@ class FeedbackStore:
             }
             res = db["fit_history"].insert_one(doc)
             return {"persisted": True, "id": str(res.inserted_id), "storage": "mongodb"}
-        except PyMongoError as exc:
-            logger.warning(
-                "MongoDB fit_history write failed (error_type=%s, target=%s)",
-                type(exc).__name__,
-                self.target_display,
-            )
+        except (PyMongoError, ValueError, TypeError) as exc:
+            self._log_mongo_error("fit_history write", exc)
+            self._reset_unhealthy_client(exc)
             raise RuntimeError("MongoDB unavailable, fit history not persisted") from None
 
     def get_fit_history(self, session_token: str, limit: int = 20) -> list[dict[str, Any]]:
@@ -235,12 +317,9 @@ class FeedbackStore:
                 .limit(safe_limit)
             )
             return rows
-        except PyMongoError as exc:
-            logger.warning(
-                "MongoDB fit_history read failed (error_type=%s, target=%s)",
-                type(exc).__name__,
-                self.target_display,
-            )
+        except (PyMongoError, ValueError, TypeError) as exc:
+            self._log_mongo_error("fit_history read", exc)
+            self._reset_unhealthy_client(exc)
             raise RuntimeError("MongoDB unavailable") from None
 
     def save_feedback(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -266,11 +345,8 @@ class FeedbackStore:
             res = db["feedback"].insert_one(doc)
             return {"persisted": True, "id": str(res.inserted_id), "storage": "mongodb"}
         except (PyMongoError, ValueError, TypeError) as exc:
-            logger.warning(
-                "MongoDB write failed (error_type=%s, target=%s)",
-                type(exc).__name__,
-                self.target_display,
-            )
+            self._log_mongo_error("feedback write", exc)
+            self._reset_unhealthy_client(exc)
             raise RuntimeError("MongoDB unavailable, feedback not persisted") from None
 
     def get_feedback_summary(self) -> dict[str, Any]:
@@ -308,11 +384,8 @@ class FeedbackStore:
                 "top_brands": by_brand,
             }
         except (PyMongoError, ValueError, TypeError) as exc:
-            logger.warning(
-                "MongoDB summary query failed (error_type=%s, target=%s)",
-                type(exc).__name__,
-                self.target_display,
-            )
+            self._log_mongo_error("feedback summary", exc)
+            self._reset_unhealthy_client(exc)
             raise RuntimeError("MongoDB unavailable") from None
 
     def list_recent_feedback(self, limit: int = 20) -> list[dict[str, Any]]:
@@ -344,9 +417,6 @@ class FeedbackStore:
             )
             return rows
         except (PyMongoError, ValueError, TypeError) as exc:
-            logger.warning(
-                "MongoDB read failed (error_type=%s, target=%s)",
-                type(exc).__name__,
-                self.target_display,
-            )
+            self._log_mongo_error("feedback read", exc)
+            self._reset_unhealthy_client(exc)
             raise RuntimeError("MongoDB unavailable") from None

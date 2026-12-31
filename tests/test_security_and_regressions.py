@@ -411,6 +411,32 @@ def test_atlas_rejects_unsafe_uri_options(option, monkeypatch):
     constructor.assert_not_called()
 
 
+def test_mongo_error_classification_and_failed_client_reset(caplog):
+    from pymongo.errors import OperationFailure, ServerSelectionTimeoutError
+
+    from fit_intel.db.mongo import classify_mongo_error
+
+    assert classify_mongo_error(OperationFailure("bad auth", code=8000)) == ("auth_failed", 8000)
+    assert classify_mongo_error(ServerSelectionTimeoutError("CERTIFICATE_VERIFY_FAILED"))[0] == "tls_certificate_verify_failed"
+    assert classify_mongo_error(ServerSelectionTimeoutError("TLSV1_ALERT_INTERNAL_ERROR"))[0] == "tls_handshake_failed"
+    assert classify_mongo_error(ValueError("Username and password must be escaped"))[0] == "invalid_uri"
+    assert classify_mongo_error(ServerSelectionTimeoutError("connection refused"))[0] == "connection_refused"
+
+    # Failed health check must NOT cache a broken client permanently or leak secrets in logs
+    store = FeedbackStore(uri="mongodb+srv://user:Secret@cluster.example.net/db", db_name="fit_test")
+    bad_client = MagicMock()
+    bad_client.admin.command.side_effect = OperationFailure("bad auth: Secret", code=8000)
+    store._client = bad_client
+    with caplog.at_level("WARNING", logger="fit_intel.db"):
+        out = store.health()
+    assert out == {"connected": False, "database": "fit_test", "error": "Database unavailable"}
+    assert store._client is None
+    bad_client.close.assert_called_once()
+    assert "category=auth_failed" in caplog.text
+    assert "code=8000" in caplog.text
+    assert "Secret" not in caplog.text
+
+
 def test_settings_do_not_serialize_or_display_credentials():
     safe = settings.model_copy(update={"mongodb_uri": "test-private", "feedback_admin_token": "test-private"})
     assert "test-private" not in repr(safe)
