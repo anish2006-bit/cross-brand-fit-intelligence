@@ -194,6 +194,8 @@ page = st.sidebar.radio(
         "Overview",
         "Personalized Fit Prediction",
         "Cross-Brand Size Comparison",
+        "Smart Recommendations",
+        "AI Shopping Assistant",
         "Product & Review Intelligence",
         "Model Comparison",
         "Explainable AI (SHAP)",
@@ -292,15 +294,79 @@ if page == "Overview":
 
 
 elif page == "Personalized Fit Prediction":
-    st.title("Personalized Fit Prediction (Women's ModCloth ML Only)")
+    st.title("Personalized Fit Prediction")
+    dept_label = st.radio(
+        "Sizing department",
+        ["Women — ModCloth ML Prediction", "Men — Official Chart Rule-Based Estimate (Not ML)"],
+        horizontal=True,
+    )
+    is_men = dept_label.startswith("Men")
+
+    if not backend:
+        st.error(connection_error)
+        st.stop()
+
+    if is_men:
+        st.info(
+            "**Transparent Fallback:** No legally reusable public men's observed-fit dataset is currently available "
+            "for supervised ML training. This men's fit estimate evaluates your selected size directly against "
+            "**official Nike, Adidas, and Levi's body-measurement charts** (rule-based, NOT a trained ML model)."
+        )
+        men_charts = [c for c in charts_data.get("charts", []) if c.get("gender") == "men"]
+        men_brands = sorted({c["brand"] for c in men_charts}) or ["Nike", "Adidas", "Levi's"]
+        unit = st.selectbox("Measurement unit", ["in", "cm"], index=0, key="men_unit")
+        sel_brand = st.selectbox("Brand", men_brands, index=0)
+        brand_cats = sorted({c["category"] for c in men_charts if c["brand"] == sel_brand}) or ["tops"]
+        sel_cat = st.selectbox("Garment category", brand_cats, index=0)
+        target_chart = next((c for c in men_charts if c["brand"] == sel_brand and c["category"] == sel_cat), None)
+        valid_sizes = [s["label"] for s in target_chart["sizes"]] if target_chart else ["S", "M", "L", "XL"]
+
+        with st.form("men_fit_pred_form"):
+            mc1, mc2, mc3 = st.columns(3)
+            chest = mc1.number_input("Chest (0 = skip)", min_value=0.0, max_value=180.0, value=40.0 if unit == "in" else 101.5, step=0.5)
+            waist = mc2.number_input("Waist (0 = skip)", min_value=0.0, max_value=160.0, value=33.0 if unit == "in" else 84.0, step=0.5)
+            hips = mc2.number_input("Hips (0 = skip)", min_value=0.0, max_value=190.0, value=39.0 if unit == "in" else 99.0, step=0.5)
+            height = mc3.number_input("Height (0 = skip)", min_value=0.0, max_value=220.0, value=70.0 if unit == "in" else 178.0, step=0.5)
+            selected_size = mc3.selectbox("Selected size to evaluate", valid_sizes, index=min(len(valid_sizes) // 2, len(valid_sizes) - 1))
+            men_submit = st.form_submit_button("Estimate Men's Fit (Rule-Based)", type="primary")
+
+        if men_submit:
+            res = post(
+                "/predict/fit",
+                dict(
+                    department="men",
+                    brand=sel_brand,
+                    category=sel_cat,
+                    selected_size=selected_size,
+                    chest=chest or None,
+                    waist=waist or None,
+                    hips=hips or None,
+                    height=height or None,
+                    unit=unit,
+                ),
+            )
+            rm1, rm2, rm3 = st.columns(3)
+            rm1.metric("Estimated Fit (Rule-Based)", res["predicted_fit"].upper())
+            rm2.metric("Closest Chart Size", res.get("recommended_size") or "—")
+            rm3.metric("Uncertainty", res.get("uncertainty", "high").title())
+            st.caption("Method: `rule_based_size_chart_estimate` · **Not an ML prediction**")
+            st.write(res["explanation"])
+            if res.get("dimension_deltas_in"):
+                ddf = pd.DataFrame.from_dict(res["dimension_deltas_in"], orient="index").reset_index(names=["Dimension"])
+                st.dataframe(ddf, width="stretch", hide_index=True)
+            if res.get("source_url"):
+                st.markdown(f"Official chart source: [{res['source_url']}]({res['source_url']})")
+            for w in res.get("warnings", []):
+                st.warning(w)
+        st.stop()
+
     st.caption(
         "Predicts whether a selected ModCloth women's garment size will run **small**, **fit**, or **large** for an unseen customer. "
         "Separate from rule-based cross-brand size charts."
     )
     st.info(
         "**Department Scope:** Trained solely on UCSD ModCloth **women's** apparel data. "
-        "**Men's personalized ML fit predictions are not currently validated or supported.** "
-        "For men's sizing (Nike, Adidas tops; Levi's jeans), use the rule-based **Cross-Brand Size Comparison** page."
+        "**Men's personalized ML fit predictions are not currently validated or supported.**"
     )
 
     if not backend:
@@ -560,6 +626,225 @@ elif page == "Cross-Brand Size Comparison":
         for n in out["notes"]:
             st.info(n)
         st.caption(out["data_source_disclaimer"])
+
+
+elif page == "Smart Recommendations":
+    st.title("Smart Hybrid Cross-Brand Recommendations")
+    st.caption(
+        "Ranks brand-size matches using transparent weighted heuristics (official chart fit, measurement coverage, "
+        "fit preference, and optional consented fit history). **Scores are heuristic (0–100), not calibrated ML probabilities.**"
+    )
+    st.info(
+        "**Evidence Integrity:** Women's ModCloth ML labels and reviews are intentionally **not** transferred "
+        "to Nike, Adidas, H&M, Uniqlo, Levi's, or men's garments."
+    )
+
+    all_brands = sorted({c["brand"] for c in charts_data.get("charts", [])})
+    unit = st.selectbox("Measurement unit", ["cm", "in"], index=0, key="hyb_unit")
+    with st.form("hybrid_form"):
+        hc1, hc2, hc3 = st.columns(3)
+        gender = hc1.selectbox("Department", ["women", "men"], index=0)
+        category = hc1.selectbox("Category", ["all", "tops", "jeans"], index=0)
+        preferred_fit = hc1.selectbox("Preferred fit", ["slim", "regular", "loose"], index=1)
+
+        chest = hc2.number_input("Chest / Bust (0 = skip)", min_value=0.0, max_value=180.0, value=92.0 if unit == "cm" else 36.0, step=0.5)
+        waist = hc2.number_input("Waist (0 = skip)", min_value=0.0, max_value=160.0, value=74.0 if unit == "cm" else 29.0, step=0.5)
+        hips = hc2.number_input("Hips (0 = skip)", min_value=0.0, max_value=190.0, value=99.0 if unit == "cm" else 39.0, step=0.5)
+
+        height = hc3.number_input("Height (0 = skip)", min_value=0.0, max_value=220.0, value=168.0 if unit == "cm" else 66.0, step=0.5)
+        ref_brand = hc3.text_input("Reference comfortable brand (optional)", value="")
+        ref_size = hc3.text_input("Reference comfortable size (optional)", value="")
+
+        p1, p2, p3 = st.columns(3)
+        prev_brand = p1.selectbox("Previous fit history brand (optional)", [""] + all_brands, index=0)
+        prev_size = p2.text_input("Previous size tried (optional)", value="")
+        prev_fit = p3.selectbox("Previous outcome", ["", "too_tight", "fit", "too_loose"], index=0)
+
+        hyb_btn = st.form_submit_button("Generate Ranked Recommendations", type="primary")
+
+    if hyb_btn:
+        inline_hist = []
+        if prev_brand and prev_size.strip() and prev_fit:
+            inline_hist.append(
+                {
+                    "brand": prev_brand,
+                    "category": "tops" if category == "all" else category,
+                    "size_label": prev_size.strip().upper(),
+                    "actual_fit": prev_fit,
+                }
+            )
+        out = post(
+            "/recommend/hybrid",
+            dict(
+                chest=chest if chest > 0 else None,
+                waist=waist if waist > 0 else None,
+                hips=hips if hips > 0 else None,
+                height=height if height > 0 else None,
+                unit=unit,
+                gender=gender,
+                category=category,
+                preferred_fit=preferred_fit,
+                existing_brand=ref_brand.strip() or None,
+                existing_size=ref_size.strip() or None,
+                fit_history=inline_hist or None,
+            ),
+        )
+        recs = out.get("recommendations", [])
+        if recs:
+            tbl = pd.DataFrame(
+                [
+                    {
+                        "Rank": r["rank"],
+                        "Brand": r["brand"],
+                        "Category": r["category"].title(),
+                        "Range": r.get("range", "standard").title(),
+                        "Recommended": r["recommended_size"] or "—",
+                        "Alternative": r["alternative_size"] or "—",
+                        "Compatibility Score": r["compatibility_score"],
+                        "Assessment": r["fit_assessment"],
+                        "Uncertainty": r["uncertainty"],
+                    }
+                    for r in recs
+                ]
+            )
+            st.dataframe(tbl, width="stretch", hide_index=True)
+
+            chart_df = pd.DataFrame(
+                [
+                    {
+                        "Option": f"#{r['rank']} {r['brand']} {r['category']} ({r['recommended_size'] or 'N/A'})",
+                        "Compatibility Score": r["compatibility_score"],
+                    }
+                    for r in recs
+                ]
+            ).sort_values("Compatibility Score", ascending=True)
+            fig_h = px.bar(
+                chart_df,
+                x="Compatibility Score",
+                y="Option",
+                orientation="h",
+                range_x=[0, 100],
+                text_auto=".1f",
+                title="Heuristic Compatibility Score (0–100, Not ML Probability)",
+            )
+            fig_h.update_layout(height=max(260, 52 * len(recs)))
+            st.plotly_chart(fig_h, width="stretch")
+
+            for r in recs:
+                with st.expander(f"#{r['rank']} {r['brand']} ({r['category']}) — Size {r['recommended_size'] or 'N/A'} · Evidence & Breakdown"):
+                    st.write(r["explanation"])
+                    bd = r["score_breakdown"]
+                    st.caption(
+                        f"Chart fit: `{bd['chart_fit']}` · Coverage: `{bd['coverage']}` · "
+                        f"Preference: `{bd['preference']}` · History: `{bd['history'] if bd['history'] is not None else 'N/A'}`"
+                    )
+                    if r.get("missing_measurements"):
+                        st.caption(f"Missing measurements: {', '.join(r['missing_measurements'])}")
+                    st.markdown(f"Official source: [{r['source_url']}]({r['source_url']})")
+                    for w in r.get("warnings", []):
+                        st.warning(w)
+        else:
+            st.warning("No matching charts found for the selected department and category.")
+
+        st.caption(f"Mode: `{out.get('personalization_mode', 'stateless_no_history')}` · Weights: {out.get('weights_used', {})}")
+        for n in out.get("notes", []):
+            st.caption(n)
+
+
+elif page == "AI Shopping Assistant":
+    st.title("AI Shopping Assistant (Tool-Using)")
+    llm_ready = bool(backend and backend.get("assistant_llm_configured"))
+    mode_label = (
+        "Optional Gemini LLM (Grounded, consent required)"
+        if llm_ready
+        else "Deterministic Tool Router (no external LLM configured)"
+    )
+    st.caption(f"Active capability: **{mode_label}** · Bounded multi-step tool workflow · Never places purchases.")
+
+    if "assistant_messages" not in st.session_state:
+        st.session_state.assistant_messages = []
+    if "assistant_ctx" not in st.session_state:
+        st.session_state.assistant_ctx = {}
+
+    consent_llm = False
+    ctrl1, ctrl2 = st.columns([3, 1])
+    if llm_ready:
+        consent_llm = ctrl1.checkbox(
+            "Allow sending extracted measurements to the external Gemini LLM for summary phrasing",
+            value=False,
+        )
+    else:
+        ctrl1.info("Running in **deterministic tool-routing mode** (does not call an external LLM).")
+    if ctrl2.button("Reset Session"):
+        st.session_state.assistant_messages = []
+        st.session_state.assistant_ctx = {}
+        st.rerun()
+
+    st.markdown("**Try an example:**")
+    ex_cols = st.columns(3)
+    examples = [
+        "I am 175 cm tall with a 34-inch waist. Recommend men's jeans.",
+        "Compare Nike and Adidas women's tops for chest 92 cm waist 74 cm hips 99 cm.",
+        "My previous men's size M was too tight with a 40-inch chest. What should I try?",
+    ]
+    clicked_prompt = None
+    for idx, ex in enumerate(examples):
+        if ex_cols[idx].button(ex, key=f"ex_prompt_{idx}"):
+            clicked_prompt = ex
+
+    for entry in st.session_state.assistant_messages:
+        with st.chat_message(entry["role"]):
+            st.markdown(entry["content"])
+            if entry.get("recommendations"):
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "Rank": r["rank"],
+                                "Brand": r["brand"],
+                                "Category": r["category"],
+                                "Size": r["recommended_size"],
+                                "Alt": r["alternative_size"] or "—",
+                                "Score": r["compatibility_score"],
+                                "Uncertainty": r["uncertainty"],
+                            }
+                            for r in entry["recommendations"]
+                        ]
+                    ),
+                    width="stretch",
+                    hide_index=True,
+                )
+            if entry.get("tool_activity"):
+                with st.expander(f"Tool activity ({entry.get('mode', 'deterministic_tool_router')})"):
+                    for step in entry["tool_activity"]:
+                        st.write(f"- **`{step['tool']}`**: {step['summary']}")
+            for w in entry.get("warnings", []):
+                st.warning(w)
+
+    user_msg = st.chat_input("Ask about sizes, brands, fit preferences, or comparisons...")
+    prompt_to_send = clicked_prompt or user_msg
+    if prompt_to_send:
+        st.session_state.assistant_messages.append({"role": "user", "content": prompt_to_send})
+        resp = post(
+            "/assistant/chat",
+            dict(
+                message=prompt_to_send,
+                session_context=st.session_state.assistant_ctx,
+                consent_external_llm=consent_llm,
+            ),
+        )
+        st.session_state.assistant_ctx = resp.get("session_context", {})
+        st.session_state.assistant_messages.append(
+            {
+                "role": "assistant",
+                "content": resp["reply"],
+                "mode": resp.get("mode", "deterministic_tool_router"),
+                "recommendations": resp.get("recommendations", []),
+                "tool_activity": resp.get("tool_activity", []),
+                "warnings": resp.get("warnings", []),
+            }
+        )
+        st.rerun()
 
 
 elif page == "Product & Review Intelligence":
