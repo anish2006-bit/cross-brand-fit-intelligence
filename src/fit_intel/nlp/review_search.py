@@ -442,3 +442,68 @@ class ReviewSearchIndex:
         if warning:
             out["warning"] = warning
         return out
+
+    def summarize_item_fit_sentiment(
+        self,
+        item_id: str,
+        category: str | None = None,
+        min_reviews: int = 5,
+    ) -> dict[str, Any]:
+        """Compute bounded aggregate fit-direction sentiment for a ModCloth train-split item.
+
+        Never returns raw review text and falls back to neutral when evidence is insufficient
+        or when queried for unrelated/unseen products.
+        """
+        if self.metadata_df is None and not self.load():
+            return {
+                "status": "insufficient_evidence",
+                "signal": "neutral",
+                "review_count": 0,
+                "directional_score": 0.0,
+                "uncertainty": "high",
+                "note": "Review index unavailable.",
+            }
+        assert self.metadata_df is not None
+        sub = self.metadata_df.loc[self.metadata_df["item_id"].astype(str) == str(item_id).strip()]
+        if category and category != "all":
+            sub = sub.loc[sub["category_clean"].astype(str).str.lower() == category.strip().lower()]
+        count = int(len(sub))
+        if count < max(1, int(min_reviews)):
+            return {
+                "item_id": str(item_id),
+                "category": category or "all",
+                "status": "insufficient_evidence",
+                "signal": "neutral",
+                "review_count": count,
+                "directional_score": 0.0,
+                "uncertainty": "high",
+                "note": f"Fewer than {min_reviews} matching ModCloth training reviews; neutral fallback applied.",
+            }
+
+        fit_counts = sub["fit"].astype(str).str.lower().value_counts()
+        small_n = int(fit_counts.get("small", 0))
+        fit_n = int(fit_counts.get("fit", 0))
+        large_n = int(fit_counts.get("large", 0))
+        # Bounded directional score in [-1, +1]: negative -> runs small, positive -> runs large
+        score = max(-1.0, min(1.0, (large_n - small_n) / max(count, 1)))
+        if score <= -0.20:
+            signal = "runs_small"
+        elif score >= 0.20:
+            signal = "runs_large"
+        else:
+            signal = "true_to_size"
+
+        uncertainty = "low" if count >= 25 else ("moderate" if count >= 10 else "high")
+        aspect_counts = summarize_aspects(sub["review_text_clean"])
+        return {
+            "item_id": str(item_id),
+            "category": category or str(sub["category_clean"].iloc[0]),
+            "status": "supported_modcloth_item",
+            "signal": signal,
+            "review_count": count,
+            "counts": {"small": small_n, "fit": fit_n, "large": large_n},
+            "directional_score": round(float(score), 4),
+            "uncertainty": uncertainty,
+            "aspect_counts": aspect_counts,
+            "note": "ModCloth training-split aggregate only; do not transfer to unrelated brands or men's items.",
+        }

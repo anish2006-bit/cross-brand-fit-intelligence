@@ -125,6 +125,15 @@ flowchart LR
 
 *(Compact Docker/Render builds retrain XGBoost standalone for artifact size; in the deployed compact build, XGBoost recorded `0.4504` validation macro F1 and `0.4581` test macro F1 due to minor version/environment differences.)*
 
+### Error Analysis, Optuna Tuning, Ablation, and Latency
+
+Full reproducible results live in [research_enhancement.json](reports/research_enhancement.json) (generated via `python scripts/run_research_enhancement.py`):
+
+- **Error analysis & balanced accuracy:** Majority baseline hits `68.2%` test accuracy with `0.3333` balanced accuracy (`0.00` F1 on `small`/`large`). Random Forest achieves the lowest extreme `small ↔ large` error rate (`5.21%`), while default XGBoost raises minority recall (`small` `0.5663`, `large` `0.5876`, balanced accuracy `0.5369`, extreme error `5.61%`).
+- **Optuna tuning (XGBoost, 12 TPE trials, `seed=42`, `92.8s`, optimizing validation macro F1 only):** Default val `0.4496` / test `0.4575` → tuned val **`0.4538`** (`+0.0042`) / untouched test **`0.4616`** (`+0.0041`), balanced accuracy `0.5396`, log loss `0.9609` (down from `0.9616`). Existing production artifacts were preserved unchanged for deployment stability.
+- **Hybrid ablation (synthetic functional verification — not real-world accuracy or return reduction):** Fit preference resolved 2/4 boundary cases (`S` vs `M`), fit history adjusted 2/4 cases (`M→L` too tight, `L→M` too loose), and the unrelated-brand review guard kept 4/4 external-brand cases neutral. On compatible ModCloth data, item `539980` (`61` training reviews: `10` small, `50` fit, `1` large) produced `true_to_size` (`-0.1475`, low uncertainty), while `nike-air-999` returned `neutral` (`insufficient_evidence`).
+- **Warm API latency (`n=30`, Windows 11, Python 3.13.5, 16 CPUs, in-process `TestClient` excluding network and cold start):** `GET /brands` `41.7 ms` median (`58.2 ms` p95); `POST /recommend/hybrid` `42.2 ms` (`56.6 ms` p95); `POST /predict/fit` men's rule fallback `46.6 ms` (`72.1 ms` p95); `POST /assistant/chat` `49.0 ms` (`62.2 ms` p95); `POST /reviews/search` TF-IDF `62.3 ms` (`79.9 ms` p95); unseen category `200.0 ms` (`274.0 ms` p95); known XGBoost + local SHAP `1,134.9 ms` (`1,506.1 ms` p95). Separately measured Render free-tier cold start: `GET /ready` `36.87s`.
+
 ## API Endpoints
 
 | Method | Route | Purpose |
@@ -177,7 +186,7 @@ In production on Render ([render.yaml](render.yaml)), both `cross-brand-fit-api`
 
 ## Suggested CV Bullets
 
-- Built and deployed an end-to-end clothing fit intelligence platform (FastAPI, Streamlit, XGBoost, SHAP, Docker, Render) on 82,413 cleaned UCSD ModCloth records with leakage-free `GroupShuffleSplit` validation (XGBoost test macro F1 `0.4575` full / `0.4581` compact; category cold-start fallback `0.3376` vs `0.2606` majority).
+- Built and deployed an end-to-end clothing fit intelligence platform (FastAPI, Streamlit, XGBoost, SHAP, Optuna, Docker, Render) on 82,413 cleaned UCSD ModCloth records with leakage-free `GroupShuffleSplit` validation (XGBoost test macro F1 `0.4575` default → `0.4616` Optuna-tuned; Random Forest `0.4645`; category cold-start fallback `0.3376` vs `0.2606` majority).
 - Developed a hybrid cross-brand recommendation engine and bounded tool-using shopping assistant (deterministic tool router with optional consent-gated Gemini REST grounding) covering 9 verified Nike, Adidas, H&M, Uniqlo, and Levi's charts across women's and men's sizing, with an explicit rule-based men's fallback where observed-fit ML data is unavailable.
 - Hardened production security and CI/CD with fail-closed review-text redaction, strict OS-truststore TLS for MongoDB Atlas, SHA-256 session-isolated fit history, rate limiting, and GitHub Actions testing including Linux Docker Compose integration.
 

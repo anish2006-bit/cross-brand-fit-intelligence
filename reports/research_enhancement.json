@@ -1,0 +1,581 @@
+{
+  "error_analysis": [
+    {
+      "model": "random_forest",
+      "val_macro_f1": 0.4549,
+      "test_macro_f1": 0.4645,
+      "test_accuracy": 0.5166,
+      "test_balanced_accuracy": 0.5263,
+      "test_weighted_f1": 0.5438,
+      "extreme_small_large_error_rate": 0.0521,
+      "fit_misclassified_as_small_rate": 0.2382,
+      "fit_misclassified_as_large_rate": 0.2541,
+      "train_time_s": 1.971,
+      "inference_ms_per_sample": 0.0088,
+      "per_class": {
+        "small": {
+          "precision": 0.3009,
+          "recall": 0.5137,
+          "f1": 0.3795
+        },
+        "fit": {
+          "precision": 0.7836,
+          "recall": 0.5077,
+          "f1": 0.6162
+        },
+        "large": {
+          "precision": 0.3092,
+          "recall": 0.5575,
+          "f1": 0.3978
+        }
+      }
+    },
+    {
+      "model": "xgboost",
+      "val_macro_f1": 0.4496,
+      "test_macro_f1": 0.4575,
+      "test_accuracy": 0.495,
+      "test_balanced_accuracy": 0.5369,
+      "test_weighted_f1": 0.5222,
+      "extreme_small_large_error_rate": 0.0561,
+      "fit_misclassified_as_small_rate": 0.2791,
+      "fit_misclassified_as_large_rate": 0.2641,
+      "train_time_s": 4.808,
+      "inference_ms_per_sample": 0.00418,
+      "per_class": {
+        "small": {
+          "precision": 0.2883,
+          "recall": 0.5663,
+          "f1": 0.382
+        },
+        "fit": {
+          "precision": 0.7988,
+          "recall": 0.4568,
+          "f1": 0.5813
+        },
+        "large": {
+          "precision": 0.3139,
+          "recall": 0.5876,
+          "f1": 0.4092
+        }
+      }
+    },
+    {
+      "model": "lightgbm",
+      "val_macro_f1": 0.4468,
+      "test_macro_f1": 0.4561,
+      "test_accuracy": 0.4923,
+      "test_balanced_accuracy": 0.5378,
+      "test_weighted_f1": 0.5194,
+      "extreme_small_large_error_rate": 0.0573,
+      "fit_misclassified_as_small_rate": 0.278,
+      "fit_misclassified_as_large_rate": 0.2713,
+      "train_time_s": 1.612,
+      "inference_ms_per_sample": 0.01327,
+      "per_class": {
+        "small": {
+          "precision": 0.2868,
+          "recall": 0.5597,
+          "f1": 0.3793
+        },
+        "fit": {
+          "precision": 0.8022,
+          "recall": 0.4507,
+          "f1": 0.5771
+        },
+        "large": {
+          "precision": 0.3129,
+          "recall": 0.6031,
+          "f1": 0.412
+        }
+      }
+    },
+    {
+      "model": "catboost",
+      "val_macro_f1": 0.429,
+      "test_macro_f1": 0.4405,
+      "test_accuracy": 0.4669,
+      "test_balanced_accuracy": 0.5351,
+      "test_weighted_f1": 0.4923,
+      "extreme_small_large_error_rate": 0.0621,
+      "fit_misclassified_as_small_rate": 0.3036,
+      "fit_misclassified_as_large_rate": 0.2917,
+      "train_time_s": 4.62,
+      "inference_ms_per_sample": 0.00058,
+      "per_class": {
+        "small": {
+          "precision": 0.2803,
+          "recall": 0.5941,
+          "f1": 0.3809
+        },
+        "fit": {
+          "precision": 0.8094,
+          "recall": 0.4047,
+          "f1": 0.5396
+        },
+        "large": {
+          "precision": 0.2996,
+          "recall": 0.6066,
+          "f1": 0.4011
+        }
+      }
+    },
+    {
+      "model": "size_fit_net",
+      "val_macro_f1": 0.4104,
+      "test_macro_f1": 0.4239,
+      "test_accuracy": 0.44,
+      "test_balanced_accuracy": 0.5338,
+      "test_weighted_f1": 0.4608,
+      "extreme_small_large_error_rate": 0.0655,
+      "fit_misclassified_as_small_rate": 0.3533,
+      "fit_misclassified_as_large_rate": 0.2922,
+      "train_time_s": 121.775,
+      "inference_ms_per_sample": 0.07331,
+      "per_class": {
+        "small": {
+          "precision": 0.2658,
+          "recall": 0.6457,
+          "f1": 0.3766
+        },
+        "fit": {
+          "precision": 0.8165,
+          "recall": 0.3545,
+          "f1": 0.4943
+        },
+        "large": {
+          "precision": 0.3007,
+          "recall": 0.6011,
+          "f1": 0.4009
+        }
+      }
+    },
+    {
+      "model": "logistic_regression",
+      "val_macro_f1": 0.3638,
+      "test_macro_f1": 0.3714,
+      "test_accuracy": 0.4003,
+      "test_balanced_accuracy": 0.4477,
+      "test_weighted_f1": 0.4319,
+      "extreme_small_large_error_rate": 0.0869,
+      "fit_misclassified_as_small_rate": 0.3371,
+      "fit_misclassified_as_large_rate": 0.3057,
+      "train_time_s": 0.892,
+      "inference_ms_per_sample": 0.00017,
+      "per_class": {
+        "small": {
+          "precision": 0.2267,
+          "recall": 0.5081,
+          "f1": 0.3135
+        },
+        "fit": {
+          "precision": 0.7659,
+          "recall": 0.3572,
+          "f1": 0.4872
+        },
+        "large": {
+          "precision": 0.2332,
+          "recall": 0.4777,
+          "f1": 0.3134
+        }
+      }
+    },
+    {
+      "model": "majority_baseline",
+      "val_macro_f1": 0.2723,
+      "test_macro_f1": 0.2703,
+      "test_accuracy": 0.682,
+      "test_balanced_accuracy": 0.3333,
+      "test_weighted_f1": 0.553,
+      "extreme_small_large_error_rate": 0.0,
+      "fit_misclassified_as_small_rate": 0.0,
+      "fit_misclassified_as_large_rate": 0.0,
+      "train_time_s": 0.001,
+      "inference_ms_per_sample": 0.0,
+      "per_class": {
+        "small": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "fit": {
+          "precision": 0.682,
+          "recall": 1.0,
+          "f1": 0.8109
+        },
+        "large": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        }
+      }
+    }
+  ],
+  "optuna_xgboost": {
+    "model": "xgboost",
+    "optimizer": "Optuna TPESampler",
+    "objective": "validation_macro_f1",
+    "seed": 42,
+    "trials_completed": 12,
+    "study_time_s": 92.8,
+    "best_params": {
+      "n_estimators": 150,
+      "max_depth": 7,
+      "learning_rate": 0.11441676598611811,
+      "min_child_weight": 21,
+      "subsample": 0.7761534422933426,
+      "colsample_bytree": 0.6793016342019151,
+      "reg_alpha": 0.2394204262539026,
+      "reg_lambda": 1.8690529340958983
+    },
+    "default": {
+      "train_time_s": 6.689,
+      "val_macro_f1": 0.4496,
+      "test_macro_f1": 0.4575,
+      "test_balanced_accuracy": 0.5369,
+      "test_accuracy": 0.495,
+      "test_log_loss": 0.9616
+    },
+    "tuned": {
+      "train_time_s": 13.195,
+      "inference_ms_per_sample": 0.00812,
+      "val_macro_f1": 0.4538,
+      "test_macro_f1": 0.4616,
+      "test_balanced_accuracy": 0.5396,
+      "test_accuracy": 0.5007,
+      "test_log_loss": 0.9609,
+      "test_per_class_f1": {
+        "small": 0.3869,
+        "fit": 0.5884,
+        "large": 0.4096
+      },
+      "test_confusion_matrix": [
+        [
+          1125,
+          544,
+          307
+        ],
+        [
+          2331,
+          3960,
+          2220
+        ],
+        [
+          384,
+          445,
+          1164
+        ]
+      ]
+    },
+    "val_macro_f1_delta": 0.0042,
+    "test_macro_f1_delta": 0.0041,
+    "production_artifact_replaced": false,
+    "decision_note": "Optuna improved validation macro F1 by +0.0042 (test delta +0.0041). Existing production artifact preserved for safety and deployment stability.",
+    "trials_summary": [
+      {
+        "trial": 0,
+        "val_macro_f1": 0.4518
+      },
+      {
+        "trial": 1,
+        "val_macro_f1": 0.4339
+      },
+      {
+        "trial": 2,
+        "val_macro_f1": 0.4297
+      },
+      {
+        "trial": 3,
+        "val_macro_f1": 0.4362
+      },
+      {
+        "trial": 4,
+        "val_macro_f1": 0.4538
+      },
+      {
+        "trial": 5,
+        "val_macro_f1": 0.4214
+      },
+      {
+        "trial": 6,
+        "val_macro_f1": 0.4284
+      },
+      {
+        "trial": 7,
+        "val_macro_f1": 0.4059
+      },
+      {
+        "trial": 8,
+        "val_macro_f1": 0.4266
+      },
+      {
+        "trial": 9,
+        "val_macro_f1": 0.4447
+      },
+      {
+        "trial": 10,
+        "val_macro_f1": 0.4502
+      },
+      {
+        "trial": 11,
+        "val_macro_f1": 0.4538
+      }
+    ]
+  },
+  "hybrid_ablation": {
+    "disclaimer": "Synthetic functional ablation verifying deterministic component behavior. NOT real-world cross-brand recommendation accuracy or confirmed return reduction.",
+    "configurations": [
+      {
+        "configuration": "charts_only",
+        "scenarios_tested": 4,
+        "pref_responsive_cases": 0,
+        "history_adjusted_cases": 0,
+        "unrelated_brand_review_neutral_cases": 0,
+        "avg_heuristic_score": 88.5,
+        "outputs": [
+          {
+            "scenario": "boundary_slim_pref",
+            "size": "M",
+            "score": 78.5
+          },
+          {
+            "scenario": "boundary_loose_pref",
+            "size": "M",
+            "score": 78.5
+          },
+          {
+            "scenario": "mens_previous_M_too_tight",
+            "size": "M",
+            "score": 98.5
+          },
+          {
+            "scenario": "mens_previous_L_too_loose",
+            "size": "L",
+            "score": 98.5
+          }
+        ]
+      },
+      {
+        "configuration": "charts_plus_fit_preference",
+        "scenarios_tested": 4,
+        "pref_responsive_cases": 2,
+        "history_adjusted_cases": 0,
+        "unrelated_brand_review_neutral_cases": 0,
+        "avg_heuristic_score": 88.3,
+        "outputs": [
+          {
+            "scenario": "boundary_slim_pref",
+            "size": "S",
+            "score": 78.1
+          },
+          {
+            "scenario": "boundary_loose_pref",
+            "size": "M",
+            "score": 78.1
+          },
+          {
+            "scenario": "mens_previous_M_too_tight",
+            "size": "M",
+            "score": 98.5
+          },
+          {
+            "scenario": "mens_previous_L_too_loose",
+            "size": "L",
+            "score": 98.5
+          }
+        ]
+      },
+      {
+        "configuration": "charts_plus_fit_history",
+        "scenarios_tested": 4,
+        "pref_responsive_cases": 0,
+        "history_adjusted_cases": 2,
+        "unrelated_brand_review_neutral_cases": 0,
+        "avg_heuristic_score": 88.3,
+        "outputs": [
+          {
+            "scenario": "boundary_slim_pref",
+            "size": "M",
+            "score": 77.2
+          },
+          {
+            "scenario": "boundary_loose_pref",
+            "size": "M",
+            "score": 82.4
+          },
+          {
+            "scenario": "mens_previous_M_too_tight",
+            "size": "L",
+            "score": 96.8
+          },
+          {
+            "scenario": "mens_previous_L_too_loose",
+            "size": "M",
+            "score": 96.8
+          }
+        ]
+      },
+      {
+        "configuration": "charts_plus_review_sentiment_guarded",
+        "scenarios_tested": 4,
+        "pref_responsive_cases": 0,
+        "history_adjusted_cases": 0,
+        "unrelated_brand_review_neutral_cases": 4,
+        "avg_heuristic_score": 88.5,
+        "outputs": [
+          {
+            "scenario": "boundary_slim_pref",
+            "size": "M",
+            "score": 78.5
+          },
+          {
+            "scenario": "boundary_loose_pref",
+            "size": "M",
+            "score": 78.5
+          },
+          {
+            "scenario": "mens_previous_M_too_tight",
+            "size": "M",
+            "score": 98.5
+          },
+          {
+            "scenario": "mens_previous_L_too_loose",
+            "size": "L",
+            "score": 98.5
+          }
+        ]
+      },
+      {
+        "configuration": "full_hybrid_configuration",
+        "scenarios_tested": 4,
+        "pref_responsive_cases": 2,
+        "history_adjusted_cases": 2,
+        "unrelated_brand_review_neutral_cases": 4,
+        "avg_heuristic_score": 89.45,
+        "outputs": [
+          {
+            "scenario": "boundary_slim_pref",
+            "size": "S",
+            "score": 82.1
+          },
+          {
+            "scenario": "boundary_loose_pref",
+            "size": "M",
+            "score": 82.1
+          },
+          {
+            "scenario": "mens_previous_M_too_tight",
+            "size": "L",
+            "score": 96.8
+          },
+          {
+            "scenario": "mens_previous_L_too_loose",
+            "size": "M",
+            "score": 96.8
+          }
+        ]
+      }
+    ],
+    "modcloth_review_sentiment_check": {
+      "available": true,
+      "scope": "modcloth_training_item_only",
+      "known_item_sample": {
+        "item_id": "539980",
+        "category": "tops",
+        "status": "supported_modcloth_item",
+        "signal": "true_to_size",
+        "review_count": 61,
+        "counts": {
+          "small": 10,
+          "fit": 50,
+          "large": 1
+        },
+        "directional_score": -0.1475,
+        "uncertainty": "low",
+        "aspect_counts": {
+          "tightness": 11,
+          "looseness": 7,
+          "comfort": 43,
+          "fabric": 18,
+          "inconsistency": 5
+        },
+        "note": "ModCloth training-split aggregate only; do not transfer to unrelated brands or men's items."
+      },
+      "unrelated_brand_check": {
+        "item_id": "nike-air-999",
+        "category": "tops",
+        "status": "insufficient_evidence",
+        "signal": "neutral",
+        "review_count": 0,
+        "directional_score": 0.0,
+        "uncertainty": "high",
+        "note": "Fewer than 5 matching ModCloth training reviews; neutral fallback applied."
+      }
+    }
+  },
+  "api_latency_benchmark": {
+    "environment": {
+      "os": "Windows-11-10.0.26300-SP0",
+      "python": "3.13.5",
+      "cpu_count": 16,
+      "mode": "warm_in_process_testclient_no_network"
+    },
+    "cold_start_note": "Measured warm in-process latency (excludes HTTP/TLS overhead and Render free-tier cold start, which was separately measured at 36.87s for GET /ready waking from sleep).",
+    "endpoints": [
+      {
+        "endpoint": "GET /ready",
+        "samples": 30,
+        "median_ms": 133.28,
+        "p95_ms": 175.5
+      },
+      {
+        "endpoint": "GET /brands",
+        "samples": 30,
+        "median_ms": 41.74,
+        "p95_ms": 58.18
+      },
+      {
+        "endpoint": "POST /predict/fit (women unseen category)",
+        "samples": 30,
+        "median_ms": 199.98,
+        "p95_ms": 274.01
+      },
+      {
+        "endpoint": "POST /predict/fit (women known xgboost)",
+        "samples": 30,
+        "median_ms": 1134.88,
+        "p95_ms": 1506.06
+      },
+      {
+        "endpoint": "POST /predict/fit (men rule fallback)",
+        "samples": 30,
+        "median_ms": 46.62,
+        "p95_ms": 72.13
+      },
+      {
+        "endpoint": "POST /recommend/cross-brand",
+        "samples": 30,
+        "median_ms": 42.59,
+        "p95_ms": 64.04
+      },
+      {
+        "endpoint": "POST /recommend/hybrid",
+        "samples": 30,
+        "median_ms": 42.16,
+        "p95_ms": 56.6
+      },
+      {
+        "endpoint": "POST /assistant/chat (deterministic)",
+        "samples": 30,
+        "median_ms": 49.04,
+        "p95_ms": 62.18
+      },
+      {
+        "endpoint": "POST /reviews/search (tfidf)",
+        "samples": 30,
+        "median_ms": 62.34,
+        "p95_ms": 79.87
+      }
+    ]
+  }
+}

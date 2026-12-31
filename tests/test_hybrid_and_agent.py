@@ -252,3 +252,31 @@ def test_agent_assistant_tools_multi_turn_safety_and_llm_fallback(charts, monkey
     assert r_api.status_code == 200
     assert r_api.json()["mode"] == "deterministic_tool_router"
     assert r_api.json()["recommendations"][0]["brand"] == "Levi's"
+
+
+def test_review_fit_sentiment_bounded_and_no_raw_text(tmp_path):
+    import pandas as pd
+
+    from fit_intel.nlp.review_search import ReviewSearchIndex
+
+    rows = [
+        {"item_id": "100", "category_clean": "tops", "size_num": 8, "fit": "small", "split": "train", "review_text_clean": "Runs very tight and snug in the chest."}
+        for _ in range(6)
+    ] + [
+        {"item_id": "100", "category_clean": "tops", "size_num": 8, "fit": "fit", "split": "train", "review_text_clean": "True to size comfortable fit."}
+    ]
+    idx = ReviewSearchIndex(tmp_path / "sent_idx")
+    idx.build(pd.DataFrame(rows), max_reviews=50, use_sentence_transformers=False)
+
+    # Supported ModCloth item: runs_small, bounded score, zero raw review_text
+    pos = idx.summarize_item_fit_sentiment("100", category="tops", min_reviews=5)
+    assert pos["status"] == "supported_modcloth_item"
+    assert pos["signal"] == "runs_small"
+    assert -1.0 <= pos["directional_score"] <= 1.0
+    assert "review_text" not in pos and "review_text_clean" not in pos
+
+    # Unrelated brand / unseen item: neutral fallback
+    neg = idx.summarize_item_fit_sentiment("nike-unrelated-999", category="tops", min_reviews=5)
+    assert neg["status"] == "insufficient_evidence"
+    assert neg["signal"] == "neutral"
+    assert neg["directional_score"] == 0.0

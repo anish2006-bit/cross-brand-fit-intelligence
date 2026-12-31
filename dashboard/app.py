@@ -1060,6 +1060,70 @@ elif page == "Model Comparison":
             width="stretch",
         )
 
+    research = load_json_if_exists(settings.reports_dir / "research_enhancement.json")
+    if research:
+        st.markdown("---")
+        st.subheader("Class-Wise Error Analysis & Balanced Accuracy")
+        err_rows = []
+        for r in research.get("error_analysis", []):
+            pc = r.get("per_class", {})
+            err_rows.append(
+                {
+                    "Model": r["model"],
+                    "Balanced Acc": r["test_balanced_accuracy"],
+                    "Small F1": pc.get("small", {}).get("f1"),
+                    "Fit F1": pc.get("fit", {}).get("f1"),
+                    "Large F1": pc.get("large", {}).get("f1"),
+                    "Small↔Large Error (%)": round(r["extreme_small_large_error_rate"] * 100, 2),
+                    "Fit→Small (%)": round(r["fit_misclassified_as_small_rate"] * 100, 2),
+                    "Fit→Large (%)": round(r["fit_misclassified_as_large_rate"] * 100, 2),
+                }
+            )
+        if err_rows:
+            st.dataframe(pd.DataFrame(err_rows), width="stretch", hide_index=True)
+
+        opt = research.get("optuna_xgboost")
+        if opt:
+            st.subheader("Optuna Hyperparameter Optimization — XGBoost (Validation Macro F1)")
+            o1, o2, o3, o4 = st.columns(4)
+            o1.metric("Default Val Macro F1", f"{opt['default']['val_macro_f1']:.4f}")
+            o2.metric("Tuned Val Macro F1", f"{opt['tuned']['val_macro_f1']:.4f}", f"{opt['val_macro_f1_delta']:+.4f}")
+            o3.metric("Default Test Macro F1", f"{opt['default']['test_macro_f1']:.4f}")
+            o4.metric("Tuned Test Macro F1", f"{opt['tuned']['test_macro_f1']:.4f}", f"{opt['test_macro_f1_delta']:+.4f}")
+            st.caption(opt.get("decision_note", ""))
+            if opt.get("trials_summary"):
+                tdf = pd.DataFrame(opt["trials_summary"])
+                st.plotly_chart(
+                    px.line(tdf, x="trial", y="val_macro_f1", markers=True, title=f"Optuna Study ({opt['trials_completed']} trials, {opt['study_time_s']}s)"),
+                    width="stretch",
+                )
+
+        abl = research.get("hybrid_ablation")
+        if abl and abl.get("configurations"):
+            st.subheader("Hybrid Recommendation Ablation (Synthetic Functional Check)")
+            st.caption(abl.get("disclaimer", ""))
+            adf = pd.DataFrame(
+                [
+                    {
+                        "Configuration": c["configuration"],
+                        "Scenarios": c["scenarios_tested"],
+                        "Pref Adjusted": c["pref_responsive_cases"],
+                        "History Adjusted": c["history_adjusted_cases"],
+                        "Unrelated Reviews Neutral": c["unrelated_brand_review_neutral_cases"],
+                        "Avg Heuristic Score": c["avg_heuristic_score"],
+                    }
+                    for c in abl["configurations"]
+                ]
+            )
+            st.dataframe(adf, width="stretch", hide_index=True)
+
+        lat = research.get("api_latency_benchmark")
+        if lat and lat.get("endpoints"):
+            st.subheader("Warm API Latency Benchmark (In-Process, n=30)")
+            st.caption(lat.get("cold_start_note", ""))
+            ldf = pd.DataFrame(lat["endpoints"])
+            st.dataframe(ldf, width="stretch", hide_index=True)
+
 
 elif page == "Explainable AI (SHAP)":
     st.title("Explainable AI — Global SHAP & Rule Transparency")
