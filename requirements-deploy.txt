@@ -4,7 +4,8 @@ pandas>=2.2,<3.0
 scipy>=1.13
 pyarrow>=17.0
 scikit-learn>=1.5
-xgboost>=2.1
+xgboost-cpu>=2.1; sys_platform == "linux" and platform_machine == "x86_64"
+xgboost>=2.1; sys_platform != "linux" or platform_machine != "x86_64"
 shap>=0.46
 joblib>=1.4
 plotly>=5.24
@@ -20,3 +21,4 @@ pyyaml>=6.0
 python-dotenv>=1.0
 psutil>=6.0
 truststore>=0.10
+certifi>=2024.0

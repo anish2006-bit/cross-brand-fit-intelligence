@@ -13,14 +13,56 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-deploy.txt pytest ruff
           pip install --no-deps -e .
           python -m scripts.bootstrap
+      - name: Validate deployment configs
+        run: |
+          python -c "import yaml; yaml.safe_load(open('render.yaml')); yaml.safe_load(open('docker-compose.yml'))"
       - name: Lint with Ruff
         run: ruff check src api dashboard scripts tests
       - name: Run unit and API tests
         run: python -m pytest -v
+
+  compose-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start MongoDB, FastAPI and Streamlit
+        run: docker compose up --build --detach --wait --wait-timeout 300
+      - name: Check health, serving models and dashboard connectivity
+        run: |
+          curl -fsS --max-time 15 http://127.0.0.1:8501/_stcore/health
+          docker compose exec -T dashboard python - <<'PY'
+          import os
+          import httpx
+          api = httpx.Client(base_url=os.environ["API_BASE_URL"], timeout=90)
+          health = api.get("/health").raise_for_status().json()
+          assert health["mongodb"]["connected"]
+          assert all(health[k] for k in ("model_artifacts_ready", "review_index_ready", "dataset_ready", "size_charts_ready"))
+          assert api.get("/ready").raise_for_status().json()["status"] == "ready"
+          for item, model in (("699784", "xgboost"), ("ci-unseen", "category")):
+              data = dict(waist=29, hips=38, height=65, size_num=8, item_id=item)
+              fit = api.post("/predict/fit", json=data).raise_for_status().json()
+              assert fit["model_used"] == model
+              probs = fit["class_probabilities"]
+              assert set(probs) == {"fit", "small", "large"}
+              assert abs(sum(probs.values()) - 1) < .001
+              assert probs[fit["predicted_fit"]] == max(probs.values())
+              if model == "xgboost":
+                  assert fit["known_product"] and fit["local_shap_top_features"]
+              else:
+                  assert not fit["known_product"] and "historical_reviews" not in fit
+          reviews = api.post("/reviews/search", json={"query":"tight waist"}).raise_for_status().json()
+          assert reviews["method_used"] == "tfidf_cosine" and reviews["results"]
+          assert api.post("/feedback", json={"actual_fit":"fit","source":"test"}).raise_for_status().json()["persisted"]
+          assert api.get("/feedback").status_code == 403
+          PY
+      - name: Remove integration containers and test volumes
+        if: always()
+        run: docker compose down --volumes --remove-orphans

@@ -129,10 +129,10 @@ def acquire_datasets(datasets: list[str], raw_dir: Path | None = None, force: bo
             manifest[name] = {
                 "file": info["filename"],
                 "url": info["url"],
-                "error": str(exc),
+                "error": type(exc).__name__,
                 "status": "failed",
             }
-            print(f"[ERROR] {name}: {exc}")
+            print(f"[ERROR] {name}: {type(exc).__name__}")
 
     manifest_path = raw_dir / "download_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
