@@ -9,3 +9,7 @@ data/*
 !data/size_charts/
 !THIRD_PARTY_NOTICES/
 **/__pycache__
+**/*.env
+**/.env.*
+*.env
+.env.*
