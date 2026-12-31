@@ -37,6 +37,10 @@ services:
         value: "60"
       - key: RATE_LIMIT_WINDOW_SECONDS
         value: "60"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.0-flash
 
   - type: web
     name: cross-brand-fit-dashboard

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import ssl
 import threading
@@ -64,6 +65,7 @@ class FeedbackStore:
         self.app_name = app_name
         self._client: MongoClient | None = None
         self._indexes_ensured = False
+        self._fit_history_indexes_ensured = False
         self._lock = threading.Lock()
 
     def __repr__(self) -> str:
@@ -123,6 +125,7 @@ class FeedbackStore:
                 finally:
                     self._client = None
                     self._indexes_ensured = False
+                    self._fit_history_indexes_ensured = False
 
     def health(self) -> dict[str, Any]:
         if not self._uri or not self._uri.strip():
@@ -163,6 +166,82 @@ class FeedbackStore:
         db["feedback"].create_index([("brand", ASCENDING), ("category", ASCENDING)])
         db["feedback"].create_index([("actual_fit", ASCENDING)])
         self._indexes_ensured = True
+
+    def ensure_fit_history_indexes(self) -> None:
+        if self._fit_history_indexes_ensured:
+            return
+        client = self._get_client()
+        db = client[self.db_name]
+        db["fit_history"].create_index([("session_hash", ASCENDING), ("created_at", ASCENDING)])
+        self._fit_history_indexes_ensured = True
+
+    @staticmethod
+    def _hash_session_key(session_token: str) -> str:
+        return hashlib.sha256(session_token.strip().encode("utf-8")).hexdigest()
+
+    def save_fit_history(self, session_token: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Persist consented, session-isolated brand/size fit outcome (no raw body measurements/PII)."""
+        if not self._uri or not self._uri.strip():
+            raise RuntimeError("MongoDB unavailable, fit history not persisted")
+        if not session_token or len(session_token.strip()) < 16:
+            raise ValueError("Valid session token (>=16 chars) required for fit history.")
+        if not payload.get("consent"):
+            raise ValueError("Explicit consent is required to store fit history.")
+        try:
+            client = self._get_client()
+            client.admin.command("ping")
+            self.ensure_fit_history_indexes()
+            db = client[self.db_name]
+            doc = {
+                "session_hash": self._hash_session_key(session_token),
+                "created_at": datetime.now(UTC).isoformat(),
+                "department": sanitize_text(payload.get("department", "women"), max_length=16).lower(),
+                "brand": sanitize_text(payload.get("brand"), max_length=64),
+                "category": sanitize_text(payload.get("category"), max_length=32).lower(),
+                "size_label": sanitize_text(payload.get("size_label"), max_length=24),
+                "actual_fit": sanitize_text(payload.get("actual_fit"), max_length=16).lower(),
+            }
+            res = db["fit_history"].insert_one(doc)
+            return {"persisted": True, "id": str(res.inserted_id), "storage": "mongodb"}
+        except PyMongoError as exc:
+            logger.warning(
+                "MongoDB fit_history write failed (error_type=%s, target=%s)",
+                type(exc).__name__,
+                self.target_display,
+            )
+            raise RuntimeError("MongoDB unavailable, fit history not persisted") from None
+
+    def get_fit_history(self, session_token: str, limit: int = 20) -> list[dict[str, Any]]:
+        """Retrieve session-isolated fit history rows (never leaks other sessions or raw hashes)."""
+        if not self._uri or not self._uri.strip():
+            raise RuntimeError("MongoDB unavailable")
+        if not session_token or len(session_token.strip()) < 16:
+            raise ValueError("Valid session token (>=16 chars) required for fit history.")
+        safe_limit = max(1, min(int(limit), 50))
+        try:
+            client = self._get_client()
+            client.admin.command("ping")
+            db = client[self.db_name]
+            rows = list(
+                db["fit_history"]
+                .find(
+                    {"session_hash": self._hash_session_key(session_token)},
+                    {
+                        "_id": 0,
+                        "session_hash": 0,
+                    },
+                )
+                .sort("created_at", -1)
+                .limit(safe_limit)
+            )
+            return rows
+        except PyMongoError as exc:
+            logger.warning(
+                "MongoDB fit_history read failed (error_type=%s, target=%s)",
+                type(exc).__name__,
+                self.target_display,
+            )
+            raise RuntimeError("MongoDB unavailable") from None
 
     def save_feedback(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Persist minimized feedback document. Raises RuntimeError if MongoDB is unavailable."""

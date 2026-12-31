@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     rate_limit_requests: int = 60
     rate_limit_window_seconds: int = 60
 
+    # Optional external LLM provider (deterministic tool router used when unset)
+    gemini_api_key: str = Field(default="", repr=False, exclude=True)
+    gemini_model: str = "gemini-2.0-flash"
+    gemini_timeout_seconds: float = 15.0
+
     # MongoDB (local default; Atlas uses mongodb+srv:// via env var ONLY)
     mongodb_uri: str = Field(default="mongodb://127.0.0.1:27017", repr=False, exclude=True)
     mongodb_db_name: str = "fit_intelligence"

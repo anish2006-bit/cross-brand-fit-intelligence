@@ -15,12 +15,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from fit_intel.agent import AgentShoppingAssistant
 from fit_intel.analytics.ecommerce import build_analytics_overview, compute_product_fit_summary
 from fit_intel.config import settings
 from fit_intel.db.mongo import FeedbackStore
 from fit_intel.models.predictor import FitPredictor
 from fit_intel.nlp.review_search import ReviewSearchIndex, summarize_aspects
 from fit_intel.recommender.cross_brand import compare_across_brands, load_size_charts, to_inches
+from fit_intel.recommender.hybrid import (
+    estimate_mens_rule_based_fit,
+    generate_hybrid_recommendations,
+)
 from fit_intel.security import (
     SlidingWindowRateLimiter,
     configure_safe_logging,
@@ -136,13 +141,17 @@ def _check_finite(v: float | None) -> float | None:
 class FitPredictionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    department: Literal["women", "men"] = "women"
     waist: float | None = Field(default=None, ge=18, le=170)
     hips: float | None = Field(default=None, ge=25, le=200)
+    chest: float | None = Field(default=None, ge=24, le=180)
     bust: float | None = Field(default=None, ge=24, le=170)
     bra_size: float | None = Field(default=None, ge=26, le=56)
     height: float | None = Field(default=None, ge=48, le=220)
     shoe_size_us: float | None = Field(default=None, ge=3, le=16)
     size_num: float = Field(default=8.0, ge=0, le=50)
+    brand: str | None = Field(default=None, max_length=64)
+    selected_size: str | None = Field(default=None, max_length=24)
     unit: Literal["in", "cm"] = "in"
     cup_size: str = Field(default="unknown", max_length=16)
     category: str = Field(default="dresses", max_length=64)
@@ -150,10 +159,54 @@ class FitPredictionRequest(BaseModel):
     model_name: str | None = Field(default=None, max_length=40)
     include_shap: bool = True
 
-    @field_validator("waist", "hips", "bust", "bra_size", "height", "shoe_size_us", "size_num")
+    @field_validator("waist", "hips", "chest", "bust", "bra_size", "height", "shoe_size_us", "size_num")
     @classmethod
     def ensure_finite(cls, v: float | None) -> float | None:
         return _check_finite(v)
+
+
+class HybridRecommendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    chest: float | None = Field(default=None, gt=0, le=180)
+    waist: float | None = Field(default=None, gt=0, le=160)
+    hips: float | None = Field(default=None, gt=0, le=190)
+    shoulder: float | None = Field(default=None, gt=0, le=65)
+    height: float | None = Field(default=None, gt=0, le=220)
+    unit: Literal["cm", "in"] = "cm"
+    gender: Literal["women", "men"] = "women"
+    category: str = Field(default="all", max_length=32)
+    preferred_fit: Literal["slim", "tight", "regular", "loose"] = "regular"
+    preferred_brands: list[str] | None = Field(default=None, max_length=20)
+    existing_brand: str | None = Field(default=None, max_length=64)
+    existing_size: str | None = Field(default=None, max_length=24)
+    use_session_history: bool = False
+    fit_history: list[dict[str, Any]] | None = Field(default=None, max_length=20)
+
+    @field_validator("chest", "waist", "hips", "shoulder", "height")
+    @classmethod
+    def ensure_finite(cls, v: float | None) -> float | None:
+        return _check_finite(v)
+
+
+class FitHistoryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    department: Literal["women", "men"] = "women"
+    brand: str = Field(..., min_length=1, max_length=64)
+    category: str = Field(..., min_length=1, max_length=32)
+    size_label: str = Field(..., min_length=1, max_length=24)
+    actual_fit: Literal["small", "fit", "large", "too_tight", "too_loose"]
+    consent: bool = False
+
+
+class AssistantChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message: str = Field(..., min_length=1, max_length=800)
+    session_context: dict[str, Any] | None = None
+    consent_external_llm: bool = False
+    use_session_history: bool = False
 
 
 class BrandCompareRequest(BaseModel):
@@ -257,11 +310,36 @@ def ready() -> dict[str, Any]:
         "best_model": predictor.best_model_info["best_model"],
         "categories": predictor.feature_schema["available_categories"],
         "cups": predictor.feature_schema["available_cup_sizes"],
+        "mens_ml_validated": False,
+        "mens_fallback": "rule_based_size_chart_estimate",
+        "assistant_llm_configured": bool(settings.gemini_api_key.strip()),
     }
 
 
 @app.post("/predict/fit")
 def predict_fit(req: FitPredictionRequest) -> dict[str, Any]:
+    # Route men's department honestly to transparent official-chart rule-based fallback
+    if req.department == "men":
+        charts_path = settings.size_charts_dir / "brands.json"
+        if not charts_path.exists():
+            raise HTTPException(status_code=503, detail="Verified brand size charts file missing.")
+        if all(x is None for x in (req.chest, req.waist, req.hips, req.height)):
+            raise HTTPException(422, detail="Supply chest, waist, or hips measurements.")
+        try:
+            return estimate_mens_rule_based_fit(
+                charts_data=load_size_charts(charts_path),
+                chest=req.chest,
+                waist=req.waist,
+                hips=req.hips,
+                height=req.height,
+                unit=req.unit,
+                brand=req.brand or "Nike",
+                category="tops" if req.category == "dresses" else req.category,
+                selected_size=req.selected_size or "M",
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     if all(
         x is None
         for x in (req.waist, req.hips, req.bust, req.bra_size, req.height, req.shoe_size_us)
@@ -361,6 +439,126 @@ def recommend_cross_brand(req: BrandCompareRequest) -> dict[str, Any]:
         preferred_brands=req.preferred_brands,
         existing_brand=req.existing_brand,
         existing_size=req.existing_size,
+    )
+
+
+@app.post("/recommend/hybrid")
+def recommend_hybrid(
+    req: HybridRecommendRequest,
+    x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
+) -> dict[str, Any]:
+    charts_path = settings.size_charts_dir / "brands.json"
+    if not charts_path.exists():
+        raise HTTPException(status_code=503, detail="Verified brand size charts file missing.")
+    for key, low, high in [
+        ("chest", 45, 180),
+        ("waist", 45, 160),
+        ("hips", 60, 190),
+        ("shoulder", 30, 65),
+        ("height", 120, 220),
+    ]:
+        value = getattr(req, key)
+        if (
+            value is not None
+            and not low - 1e-6 <= value * (2.54 if req.unit == "in" else 1) <= high + 1e-6
+        ):
+            raise HTTPException(422, detail=f"Invalid {key} for {req.unit}")
+    history: list[dict[str, Any]] = list(req.fit_history or [])
+    if req.use_session_history and x_session_token:
+        try:
+            history.extend(feedback_store.get_fit_history(x_session_token, limit=20))
+        except (RuntimeError, ValueError):
+            pass  # Graceful stateless fallback when MongoDB is unavailable
+    return generate_hybrid_recommendations(
+        charts_data=load_size_charts(charts_path),
+        chest=req.chest,
+        waist=req.waist,
+        hips=req.hips,
+        shoulder=req.shoulder,
+        height=req.height,
+        unit=req.unit,
+        gender=req.gender,
+        category=req.category,
+        preferred_fit=req.preferred_fit,
+        preferred_brands=req.preferred_brands,
+        existing_brand=req.existing_brand,
+        existing_size=req.existing_size,
+        fit_history=history,
+    )
+
+
+@app.post("/fit-history")
+def save_fit_history_endpoint(
+    req: FitHistoryRequest,
+    x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
+) -> dict[str, Any]:
+    if not x_session_token or len(x_session_token.strip()) < 16:
+        raise HTTPException(status_code=401, detail="Valid X-Session-Token (>=16 chars) required.")
+    if not req.consent:
+        raise HTTPException(status_code=400, detail="Explicit consent=true required to store fit history.")
+    try:
+        return feedback_store.save_fit_history(x_session_token, req.model_dump())
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="MongoDB unavailable, fit history not persisted") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/fit-history")
+def get_fit_history_endpoint(
+    limit: int = Query(default=20, ge=1, le=50),
+    x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
+) -> dict[str, Any]:
+    if not x_session_token or len(x_session_token.strip()) < 16:
+        raise HTTPException(status_code=401, detail="Valid X-Session-Token (>=16 chars) required.")
+    try:
+        return {"items": feedback_store.get_fit_history(x_session_token, limit=limit)}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="MongoDB unavailable") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/assistant/chat")
+def assistant_chat(
+    req: AssistantChatRequest,
+    x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
+) -> dict[str, Any]:
+    charts_path = settings.size_charts_dir / "brands.json"
+    if not charts_path.exists():
+        raise HTTPException(status_code=503, detail="Verified brand size charts file missing.")
+    # Allowlist only primitive measurement/preference context keys from client
+    safe_ctx_keys = {
+        "height_in",
+        "chest_in",
+        "waist_in",
+        "hips_in",
+        "shoulder_in",
+        "preferred_fit",
+        "previous_size",
+        "previous_fit_issue",
+        "gender",
+        "category",
+        "brands",
+    }
+    safe_ctx = (
+        {k: v for k, v in req.session_context.items() if k in safe_ctx_keys}
+        if isinstance(req.session_context, dict)
+        else {}
+    )
+    assistant = AgentShoppingAssistant(
+        charts_data=load_size_charts(charts_path),
+        review_search_fn=_search_reviews,
+        fit_history_fn=(feedback_store.get_fit_history if req.use_session_history else None),
+        gemini_api_key=settings.gemini_api_key,
+        gemini_model=settings.gemini_model,
+        gemini_timeout_s=settings.gemini_timeout_seconds,
+    )
+    return assistant.run(
+        message=req.message,
+        session_context=safe_ctx,
+        consent_external_llm=req.consent_external_llm,
+        session_token=x_session_token if req.use_session_history else None,
     )
 
 
