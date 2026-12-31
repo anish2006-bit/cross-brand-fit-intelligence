@@ -60,6 +60,7 @@ jobs:
                   assert not fit["known_product"] and "historical_reviews" not in fit
           reviews = api.post("/reviews/search", json={"query":"tight waist"}).raise_for_status().json()
           assert reviews["method_used"] == "tfidf_cosine" and reviews["results"]
+          assert all("review_text" not in row for row in reviews["results"])
           assert api.post("/feedback", json={"actual_fit":"fit","source":"test"}).raise_for_status().json()["persisted"]
           assert api.get("/feedback").status_code == 403
           PY

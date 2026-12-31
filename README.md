@@ -81,6 +81,9 @@ Only 62 customer-test rows have unseen products. On a separate item-grouped test
 
 ## API and tests
 
+[Linux CI on 5d66cba](https://github.com/anish2006-bit/cross-brand-fit-intelligence/actions/runs/52986188506) passed Ruff and 37 tests with two optional-model skips. The Compose job built the artifacts, started three healthy services and checked both prediction routes, review search and feedback. The local research suite now passes 40 tests, including production response privacy. Training scores can vary across dependency versions and platforms.
+
+
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/ready
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/predict/fit -ContentType application/json -Body '{"waist":28,"hips":38,"unit":"in","category":"dresses","size_num":8}'
@@ -109,7 +112,7 @@ FastAPI uses a pooled PyMongo client with bounded timeouts. Feedback stores fit 
 
 - Run `docker compose up --build` for MongoDB with a named volume, API and dashboard. Compose reads local environment overrides including `MONGODB_URI`. Use `docker compose --env-file /dev/null up --build` on Linux to ignore the project dotenv file. The Linux integration job builds the services, exercises both model routes and checks feedback before cleanup.
 - [Render configuration](render.yaml) defines two Python services. Each build downloads the checksum-checked dataset and generates compact artifacts. Both bind to the platform port. Set the dashboard?s `API_BASE_URL` to the API?s HTTPS origin. Check `/ready` and `/_stcore/health`. The [free instance hours](https://render.com/docs/free) are shared across services. Allow for cold starts and verify memory under load before public use.
-- Supply `MONGODB_URI`, `FEEDBACK_ADMIN_TOKEN` and explicit `CORS_ALLOWED_ORIGINS` in the API environment. Use verified TLS with Atlas. Keep secrets out of the dashboard and repository. Rate limits are per process and client address. Dashboard sessions may share a quota. Review dataset permissions and free-text privacy before public hosting.
+- Supply `MONGODB_URI`, `FEEDBACK_ADMIN_TOKEN` and explicit `CORS_ALLOWED_ORIGINS` in the API environment. Use verified TLS with Atlas. Keep secrets out of the dashboard and repository. Rate limits are per process and client address. Dashboard sessions may share a quota. Production search and predictions omit raw review text because redistribution permission is unconfirmed. Public feedback summaries exclude free-form brand entries.
 
 ## Research and attribution
 

@@ -311,7 +311,7 @@ def predict_fit(req: FitPredictionRequest) -> dict[str, Any]:
         )
         # Attach historical ModCloth reviews ONLY for known ModCloth training products
         if result["known_product"] and item_id is not None:
-            result["historical_reviews"] = search_index.search(
+            result["historical_reviews"] = _search_reviews(
                 "tight loose fit size",
                 top_k=3,
                 item_id=item_id,
@@ -372,9 +372,21 @@ def list_brands() -> dict[str, Any]:
     return load_size_charts(charts_path)
 
 
+def _search_reviews(*args, **kwargs) -> dict[str, Any]:
+    result = search_index.search(*args, **kwargs)
+    if settings.app_env.lower() == "production":
+        # The dataset source does not establish redistribution rights for free text.
+        fields = {"item_id", "category", "size_num", "historical_fit_label", "similarity_score", "detected_aspects"}
+        result["results"] = [
+            {key: value for key, value in row.items() if key in fields}
+            for row in result["results"]
+        ]
+    return result
+
+
 @app.post("/reviews/search")
 def search_reviews(req: ReviewSearchRequest) -> dict[str, Any]:
-    return search_index.search(
+    return _search_reviews(
         query=req.query,
         top_k=req.top_k,
         method=req.method,
@@ -432,7 +444,9 @@ def submit_feedback(req: FeedbackRequest) -> dict[str, Any]:
 def feedback_summary() -> dict[str, Any]:
     """Public aggregate-only feedback counts (no individual rows, comments, or timestamps)."""
     try:
-        return feedback_store.get_feedback_summary()
+        summary = feedback_store.get_feedback_summary()
+        # Brand names are arbitrary user input and may contain personal information.
+        return {key: summary[key] for key in ("total_count", "actual_fit_counts")}
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail="MongoDB unavailable") from exc
 

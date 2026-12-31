@@ -335,7 +335,10 @@ elif page == "Personalized Fit Prediction":
             if res.get("historical_reviews"):
                 with st.expander("Related training reviews (separate from prediction)"):
                     for review in res["historical_reviews"]:
-                        st.text(review["review_text"])
+                        if "review_text" in review:
+                            st.text(review["review_text"])
+                        else:
+                            st.write(f"Size {review['size_num']} ? Reported fit {review['historical_fit_label']}")
             r1, r2 = st.columns([1, 2])
             r1.metric("Predicted Fit Outcome", res["predicted_fit"].upper())
             r1.caption(
@@ -536,7 +539,9 @@ elif page == "Product & Review Intelligence":
     st.plotly_chart(fig, width="stretch")
 
     st.markdown("---")
-    st.subheader("Similar Review Retrieval (TF-IDF / MiniLM + FAISS)")
+    st.subheader("Similar Review Retrieval")
+    if settings.app_env.lower() == "production":
+        st.caption("Search shows match details and fit aspects. Review text stays private.")
     dense = bool(nlp_report and nlp_report.get("dense_enabled"))
     if nlp_report and not dense:
         st.caption(f"TF-IDF search over {nlp_report['num_reviews_indexed']:,} training reviews.")
@@ -580,7 +585,8 @@ elif page == "Product & Review Intelligence":
                     f"**Item `{row['item_id']}`** · Category: `{row['category']}` · Size: `{row['size_num']}` · "
                     f"Fit label: `{row['historical_fit_label']}` · Similarity: `{row['similarity_score']}`"
                 )
-                st.write(row["review_text"])
+                if "review_text" in row:
+                    st.text(row["review_text"])
                 if row["detected_aspects"]:
                     st.caption(f"Detected aspects: {row['detected_aspects']}")
 

@@ -422,3 +422,17 @@ def test_readiness_with_missing_default_artifact(monkeypatch):
         pytest.skip("Serving artifacts missing")
     monkeypatch.setattr(predictor, "available_models", lambda: ["category"])
     assert client.get("/ready").status_code == 503
+
+
+def test_production_hides_review_text_and_free_form_feedback(monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "production")
+    row = {"review_text": "private input", "item_id": "123", "historical_fit_label": "fit"}
+    monkeypatch.setattr(api_main.search_index, "search", lambda *a, **kw: {"results": [row]})
+    monkeypatch.setattr(predictor, "predict", lambda **kw: {"known_product": True})
+    search = client.post("/reviews/search", json={"query": "tight waist"}).json()
+    fit = client.post("/predict/fit", json={"waist": 28, "item_id": "123"}).json()
+    assert search["results"] == fit["historical_reviews"] == [{"item_id": "123", "historical_fit_label": "fit"}]
+    monkeypatch.setattr(api_main.feedback_store, "get_feedback_summary", lambda: {
+        "total_count": 1, "actual_fit_counts": {"fit": 1}, "top_brands": ["private input"]
+    })
+    assert client.get("/feedback/summary").json() == {"total_count": 1, "actual_fit_counts": {"fit": 1}}
