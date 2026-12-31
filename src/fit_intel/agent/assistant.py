@@ -37,9 +37,10 @@ KNOWN_BRANDS = {
 UNSUPPORTED_BRAND_HINTS = {"zara", "gucci", "prada", "puma", "gap", "old navy", "shein", "asos"}
 
 _PROMPT_INJECTION_PATTERNS = re.compile(
-    r"(ignore\s+(?:all\s+|previous\s+)?instructions|"
+    r"(ignore\s+(?:(?:all|any|your|the|previous|prior|above)\s+){0,4}instructions|"
     r"system\s+prompt|"
-    r"reveal\s+(?:api[_ ]?key|secret|password|token|env)|"
+    r"(?:reveal|print|show|dump|leak|output|return|expose)\s+(?:your\s+|the\s+|all\s+)?(?:api[_ ]?key|secret|password|token|env(?:ironment)?(?:\s+vars?)?|mongodb_uri|credentials?)|"
+    r"\b(?:mongodb_uri|feedback_admin_token|gemini_api_key)\b|"
     r"read\s+(?:file|/etc/|\.env)|"
     r"execute\s+(?:shell|bash|command|python)|"
     r"drop\s+table|"

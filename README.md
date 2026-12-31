@@ -1,8 +1,8 @@
 ﻿# Cross-Brand Clothing Fit Prediction & E-commerce Intelligence
 
-[Open the public dashboard](https://cross-brand-fit-dashboard.onrender.com) · [API documentation](https://cross-brand-fit-api.onrender.com/docs) · [Backend readiness](https://cross-brand-fit-api.onrender.com/ready)
+[Open the public dashboard](https://cross-brand-fit-dashboard.onrender.com) · [API documentation](https://cross-brand-fit-api.onrender.com/docs) · [Backend readiness](https://cross-brand-fit-api.onrender.com/ready) · [![CI](https://github.com/anish2006-bit/cross-brand-fit-intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/anish2006-bit/cross-brand-fit-intelligence/actions/workflows/ci.yml)
 
-Both free Render services may sleep after inactivity. Allow a moment for cold startup, then click **Recheck API** in the sidebar if needed. Feedback and session fit history require MongoDB credentials configured on the backend; otherwise the API returns an honest HTTP `503`.
+Both free Render services may sleep after inactivity. Allow a moment for cold startup, then click **Recheck API** in the sidebar if needed. Production MongoDB Atlas is connected on the backend (`GET /health` reports `connected: true`, `database: "fit_intelligence"`, `is_atlas: true`); when unconfigured in a local/self-hosted environment, persistence routes return an honest HTTP `503`.
 
 ![Overview of the Streamlit fit intelligence dashboard](reports/figures/dashboard.png)
 
@@ -74,7 +74,7 @@ flowchart LR
 - **SHAP (plus native CatBoost ShapValues):** Provides local and global attributions for tree models. During Windows testing, `shap.TreeExplainer` caused a native access violation on CatBoost trees after XGBoost ran in the same process; switching CatBoost to its native `get_feature_importance(Pool(X), type="ShapValues")` resolved the crash with exact Shapley additivity.
 - **FastAPI + Streamlit:** Clean separation between API logic (validation, rate limiting, privacy filtering, MongoDB pooling) and an interactive 10-page dashboard with Plotly charts.
 - **Lightweight deterministic/optional-Gemini agent:** A bounded (`MAX_AGENT_STEPS = 6`) state machine using `httpx` avoids heavy agent-framework memory overhead on free hosting while supporting real multi-step tool execution, multi-turn context, clarifying questions, and optional consent-gated Gemini phrasing.
-- **MongoDB Atlas with strict OS TLS:** PyMongo with connection pooling, bounded timeouts (`5s`/`5s`/`10s`), SHA-256 session-hashed `fit_history` isolation, and `truststore.inject_into_ssl()` executed once before importing `pymongo` (handling OS root CAs on Windows without disabling TLS verification or causing recursion).
+- **MongoDB Atlas with strict TLS:** PyMongo with connection pooling, bounded timeouts (`5s`/`5s`/`10s`), safe error-category logging, failed-client reset, and SHA-256 session-hashed `fit_history` isolation. TLS verification stays strict on every platform—passing `certifi.where()` directly on Linux (Docker/Render) and injecting `truststore` once before importing `pymongo` on Windows.
 
 ## Supported Coverage
 
@@ -188,7 +188,7 @@ In production on Render ([render.yaml](render.yaml)), both `cross-brand-fit-api`
 
 - Built and deployed an end-to-end clothing fit intelligence platform (FastAPI, Streamlit, XGBoost, SHAP, Optuna, Docker, Render) on 82,413 cleaned UCSD ModCloth records with leakage-free `GroupShuffleSplit` validation (XGBoost test macro F1 `0.4575` default → `0.4616` Optuna-tuned; Random Forest `0.4645`; category cold-start fallback `0.3376` vs `0.2606` majority).
 - Developed a hybrid cross-brand recommendation engine and bounded tool-using shopping assistant (deterministic tool router with optional consent-gated Gemini REST grounding) covering 9 verified Nike, Adidas, H&M, Uniqlo, and Levi's charts across women's and men's sizing, with an explicit rule-based men's fallback where observed-fit ML data is unavailable.
-- Hardened production security and CI/CD with fail-closed review-text redaction, strict OS-truststore TLS for MongoDB Atlas, SHA-256 session-isolated fit history, rate limiting, and GitHub Actions testing including Linux Docker Compose integration.
+- Hardened production security and CI/CD with fail-closed review-text redaction, strict TLS for MongoDB Atlas (`certifi` on Linux, `truststore` on Windows), safe error diagnostics, SHA-256 session-isolated fit history, rate limiting, and GitHub Actions testing including Linux Docker Compose integration.
 
 ## Research, Attribution, and License
 
