@@ -54,6 +54,45 @@ st.markdown(
 )
 
 
+def _sanitize_public_report(obj):
+    """Strip internal filesystem paths and path-like keys before displaying report JSON publicly."""
+    if isinstance(obj, dict):
+        cleaned = {}
+        for k, v in obj.items():
+            kl = str(k).lower()
+            if kl.endswith(("_path", "_dir", "_file")) or kl in {"path", "file", "filepath", "directory"}:
+                continue
+            cleaned[k] = _sanitize_public_report(v)
+        return cleaned
+    if isinstance(obj, list):
+        return [_sanitize_public_report(item) for item in obj]
+    if isinstance(obj, str) and (":\\" in obj or obj.startswith("/app/") or obj.startswith("/Users/")):
+        return obj.replace("\\", "/").rsplit("/", 1)[-1]
+    return obj
+
+
+def _build_chart_coverage_df(charts_payload: dict) -> pd.DataFrame:
+    rows = []
+    for c in charts_payload.get("charts", []):
+        labels = [s["label"] for s in c.get("sizes", [])]
+        size_span = f"{labels[0]}–{labels[-1]} ({len(labels)})" if labels else "—"
+        rows.append(
+            {
+                "Department": c.get("gender", "").title(),
+                "Brand": c.get("brand", ""),
+                "Category": c.get("category", "").title(),
+                "Range": c.get("range", "standard").title(),
+                "Type": c.get("measurement_type", "body").title(),
+                "Sizes": size_span,
+                "Region": c.get("region", "US"),
+                "Status": c.get("verification_status", "unconfirmed"),
+                "Verified": c.get("verified_date") or "—",
+                "Source": c.get("source_url", ""),
+            }
+        )
+    return pd.DataFrame(rows).sort_values(["Department", "Category", "Brand", "Range"]) if rows else pd.DataFrame()
+
+
 @st.cache_resource
 def get_predictor() -> FitPredictor:
     pred = FitPredictor(settings.artifacts_dir)
@@ -183,7 +222,13 @@ st.sidebar.write(f"- Review Index: {'✅ Ready' if nlp_report is not None else '
 if page == "Overview":
     st.title("Cross-Brand Clothing Fit Prediction & E-Commerce Intelligence")
     st.caption(
-        "Evidence-based sizing recommendations, leakage-free ML benchmarking, and review analytics."
+        "Combines two distinct systems: (1) **women's ModCloth ML fit prediction** and review analytics, "
+        "and (2) **men's & women's rule-based cross-brand size chart matching**."
+    )
+    st.info(
+        "**Scope Notice:** Personalized ML fit predictions are trained **only on UCSD ModCloth women's apparel**. "
+        "**Men's personalized ML predictions are not currently validated.** Use **Cross-Brand Size Comparison** "
+        "for rule-based men's and women's brand chart matching."
     )
 
     if df_clean is None:
@@ -247,9 +292,15 @@ if page == "Overview":
 
 
 elif page == "Personalized Fit Prediction":
-    st.title("Personalized Fit Prediction (ModCloth ML Models)")
+    st.title("Personalized Fit Prediction (Women's ModCloth ML Only)")
     st.caption(
-        "Predicts whether a selected garment size will run **small**, **fit**, or **large** for an unseen customer."
+        "Predicts whether a selected ModCloth women's garment size will run **small**, **fit**, or **large** for an unseen customer. "
+        "Separate from rule-based cross-brand size charts."
+    )
+    st.info(
+        "**Department Scope:** Trained solely on UCSD ModCloth **women's** apparel data. "
+        "**Men's personalized ML fit predictions are not currently validated or supported.** "
+        "For men's sizing (Nike, Adidas tops; Levi's jeans), use the rule-based **Cross-Brand Size Comparison** page."
     )
 
     if not backend:
@@ -338,7 +389,7 @@ elif page == "Personalized Fit Prediction":
                         if "review_text" in review:
                             st.text(review["review_text"])
                         else:
-                            st.write(f"Size {review['size_num']} ? Reported fit {review['historical_fit_label']}")
+                            st.write(f"Size {review['size_num']} · Reported fit {review['historical_fit_label']}")
             r1, r2 = st.columns([1, 2])
             r1.metric("Predicted Fit Outcome", res["predicted_fit"].upper())
             r1.caption(
@@ -390,10 +441,19 @@ elif page == "Personalized Fit Prediction":
 
 
 elif page == "Cross-Brand Size Comparison":
-    st.title("Cross-Brand Size Recommendation (Chart Snapshots)")
+    st.title("Cross-Brand Size Recommendation (Men's & Women's Charts)")
     st.caption(
-        "Strictly rule-based matching against local brand size charts with official source URLs. Separate from ModCloth ML predictions."
+        "Deterministic, rule-based matching against published body-measurement size charts with source URLs and verification dates. "
+        "Completely separate from the women's ModCloth ML fit predictor (**men's ML predictions are not currently validated**)."
     )
+
+    cov_df = _build_chart_coverage_df(charts_data)
+    if not cov_df.empty:
+        with st.expander("Supported sizing departments, brands & categories (9 charts)", expanded=False):
+            st.dataframe(cov_df[["Department", "Brand", "Category", "Range", "Sizes", "Status", "Verified"]], width="stretch", hide_index=True)
+            if charts_data.get("unavailable_or_dynamic_brands"):
+                for brand_name, reason in charts_data["unavailable_or_dynamic_brands"].items():
+                    st.caption(f"**{brand_name} (omitted):** {reason}")
 
     all_brands = sorted({c["brand"] for c in charts_data.get("charts", [])})
     unit = st.selectbox("Measurement unit", ["cm", "in"], index=0)
@@ -677,11 +737,35 @@ elif page == "Model Comparison":
 
     cold = load_json_if_exists(settings.reports_dir / "cold_start.json")
     if cold:
-        st.subheader("Unseen products - category fallback vs majority")
-        st.json(cold)
+        st.subheader("Unseen Products — Category Fallback vs Majority Baseline")
+        cc1, cc2, cc3, cc4 = st.columns(4)
+        cc1.metric("Held-Out Items", f"{cold.get('items', 0):,}")
+        cc2.metric("Held-Out Rows", f"{cold.get('test_rows', 0):,}")
+        cc3.metric("Category Fallback Macro F1", f"{cold.get('category_macro_f1', 0.0):.4f}")
+        cc4.metric("Majority Baseline Macro F1", f"{cold.get('majority_macro_f1', 0.0):.4f}")
+        with st.expander("Detailed cold-start evaluation JSON"):
+            st.json(_sanitize_public_report(cold))
     if benchmark.get("unseen_product_eval"):
+        u_eval = benchmark["unseen_product_eval"]
+        u_metrics = u_eval.get("metrics", {})
         st.subheader("Secondary Cold-Start Unseen-Product Evaluation")
-        st.json(benchmark["unseen_product_eval"])
+        u_df = pd.DataFrame(
+            [
+                {
+                    "Model": u_eval.get("model", "—"),
+                    "Test Items": u_eval.get("test_items", 0),
+                    "Test Rows": u_eval.get("test_rows", 0),
+                    "Macro F1": u_metrics.get("macro_f1"),
+                    "Accuracy": u_metrics.get("accuracy"),
+                    "Weighted F1": u_metrics.get("weighted_f1"),
+                    "ROC-AUC (OVR)": u_metrics.get("roc_auc_ovr_macro"),
+                    "Log Loss": u_metrics.get("log_loss"),
+                }
+            ]
+        )
+        st.dataframe(u_df, width="stretch", hide_index=True)
+        with st.expander("Detailed unseen-product evaluation JSON"):
+            st.json(_sanitize_public_report(u_eval))
 
     if benchmark.get("sfnet_history"):
         st.subheader("PyTorch SizeFitNet Training Curve (MIT-Adapted)")
@@ -721,15 +805,128 @@ elif page == "Explainable AI (SHAP)":
 
 
 elif page == "Dataset & Methodology":
-    st.title("Dataset Quality, Leakage Prevention & Attribution")
+    st.title("Dataset Quality, Scope, Methodology & Attribution")
+    st.caption(
+        "Summary of the cleaned UCSD ModCloth women's dataset, leakage controls, brand size-chart coverage, and system limitations."
+    )
+
     if qa_report:
-        st.json(qa_report)
+        m1, m2, m3, m4, m5, m6 = st.columns(6)
+        m1.metric("Raw Rows", f"{qa_report.get('raw_rows', 0):,}")
+        m2.metric("Cleaned Rows", f"{qa_report.get('clean_rows', 0):,}")
+        m3.metric("Duplicates Removed", f"{qa_report.get('duplicates_removed', 0):,}")
+        m4.metric("Unique Customers", f"{qa_report.get('unique_users', 0):,}")
+        m5.metric("Unique Products", f"{qa_report.get('unique_items', 0):,}")
+        m6.metric("Reviews w/ Text", f"{qa_report.get('reviews_with_text', 0):,}")
+
+        col_miss, col_split = st.columns(2)
+        with col_miss:
+            miss_after = qa_report.get("missing_after_numeric_pct", {})
+            if miss_after:
+                miss_df = (
+                    pd.DataFrame(
+                        [{"Feature": k, "Missing (%)": v} for k, v in miss_after.items()]
+                    )
+                    .sort_values("Missing (%)", ascending=True)
+                )
+                fig_miss = px.bar(
+                    miss_df,
+                    x="Missing (%)",
+                    y="Feature",
+                    orientation="h",
+                    text_auto=".1f",
+                    title="Missingness (%) After Cleaning (Numeric Features)",
+                    color="Missing (%)",
+                    color_continuous_scale="Oranges",
+                )
+                fig_miss.update_layout(height=340, coloraxis_showscale=False)
+                st.plotly_chart(fig_miss, width="stretch")
+
+        with col_split:
+            by_user = qa_report.get("split_counts_by_user", {})
+            by_item = qa_report.get("split_counts_by_item", {})
+            split_rows = []
+            for s in ["train", "val", "test"]:
+                if s in by_user:
+                    split_rows.append({"Split": s.title(), "Grouping": "Customer (user_id)", "Rows": by_user[s]})
+                if s in by_item:
+                    split_rows.append({"Split": s.title(), "Grouping": "Product (item_id)", "Rows": by_item[s]})
+            if split_rows:
+                fig_sp = px.bar(
+                    pd.DataFrame(split_rows),
+                    x="Split",
+                    y="Rows",
+                    color="Grouping",
+                    barmode="group",
+                    text_auto=True,
+                    title="Train / Val / Test Split Sizes (Grouped, Zero Overlap)",
+                    color_discrete_map={"Customer (user_id)": "#3D405B", "Product (item_id)": "#81B29A"},
+                )
+                fig_sp.update_layout(height=340)
+                st.plotly_chart(fig_sp, width="stretch")
+
+        c_cls, c_cat, c_iqr = st.columns(3)
+        with c_cls:
+            st.markdown("**Fit Class Distribution**")
+            cls_cnt = qa_report.get("class_distribution", {})
+            cls_pct = qa_report.get("class_distribution_pct", {})
+            if cls_cnt:
+                cls_df = pd.DataFrame(
+                    [
+                        {"Class": k, "Records": f"{cls_cnt[k]:,}", "Share (%)": cls_pct.get(k, 0.0)}
+                        for k in ["small", "fit", "large"]
+                        if k in cls_cnt
+                    ]
+                )
+                st.dataframe(cls_df, width="stretch", hide_index=True)
+
+        with c_cat:
+            st.markdown("**Apparel Category Distribution**")
+            cat_dist = qa_report.get("category_distribution", {})
+            if cat_dist:
+                cat_df = pd.DataFrame(
+                    [{"Category": k, "Records": f"{v:,}"} for k, v in cat_dist.items()]
+                )
+                st.dataframe(cat_df, width="stretch", hide_index=True)
+
+        with c_iqr:
+            st.markdown("**IQR Outliers Flagged (Reference)**")
+            iqr = qa_report.get("iqr_outliers_flagged", {})
+            if iqr:
+                iqr_df = pd.DataFrame(
+                    [{"Feature": k, "Flagged": f"{v:,}"} for k, v in iqr.items()]
+                )
+                st.dataframe(iqr_df, width="stretch", hide_index=True)
+
+        with st.expander("Detailed QA Report (Sanitized JSON)"):
+            st.json(_sanitize_public_report(qa_report))
+
+    st.subheader("Supported Brand Size Chart Coverage")
+    cov_df = _build_chart_coverage_df(charts_data)
+    if not cov_df.empty:
+        st.dataframe(
+            cov_df[["Department", "Brand", "Category", "Range", "Type", "Sizes", "Region", "Status", "Verified"]],
+            width="stretch",
+            hide_index=True,
+        )
+
+    st.subheader("Scope, Dataset & Production Limitations")
+    st.markdown(
+        """
+        - **ML vs Brand Chart Separation:** Personalized ML fit predictions are trained exclusively on **UCSD ModCloth women's apparel**. **Men's personalized ML predictions are not currently validated.** Cross-brand size recommendations use deterministic, rule-based matching against published body-measurement charts for both women and men.
+        - **High Missingness & Self-Reported Labels:** In ModCloth, `waist` (96.5%), `bust` (85.7%), and `shoe_size_us` (66.3%) are heavily missing and imputed strictly from training-set medians. Labels reflect self-reported fit (`small`, `fit`, `large`), **not** confirmed product returns or return costs.
+        - **Evaluation Caveats:** Customer-grouped splits prevent user overlap but do not enforce temporal ordering. Class weighting improves minority-class macro F1 but can distort raw probability calibration.
+        - **Brand Chart Coverage:** Only women's tops have four brands (Nike, Adidas, H&M, Uniqlo). Men's coverage includes Nike and Adidas tops and Levi's jeans. Uniqlo's metric snapshot carries regional-variance uncertainty. **Zara** is omitted because it uses dynamic per-product widgets rather than a static official chart.
+        - **Production Deployment Notes:** The compact public deployment runs **XGBoost**, category cold-start fallback, and **TF-IDF** search (research-only models like CatBoost, LightGBM, Random Forest, SizeFitNet, and MiniLM/FAISS remain available locally). Free-tier Render services can sleep between requests, rate limits are per process, and MongoDB feedback persistence is optional (returning honest HTTP 503 when unconfigured).
+        """
+    )
+
     st.subheader("Strict Data Leakage Controls")
     st.markdown(
         """
         - **Customer-grouped splits (`GroupShuffleSplit` by `user_id`)** ensure zero customer overlap across train, validation, and test sets.
         - **Secondary product-grouped evaluation** measures cold-start generalization on unseen garments.
-        - **Excluded post-purchase fields:** `quality`, `length`, `review_text`, `review_summary`, `fit`, `user_name`. (Note: the original SizeFitNet reference script included `quality` as an item feature; we intentionally removed both `quality` and `length` to eliminate post-purchase leakage.)
+        - **Excluded post-purchase fields:** `quality`, `length`, `review_text`, `review_summary`, `fit`, `user_name` (and derived/split metadata). The original SizeFitNet reference script included `quality`; this project excludes both `quality` and `length` to prevent post-purchase leakage.
         - **Train-only statistics & preprocessing:** Imputers, scalers, encoders, and historical item medians are fitted strictly on the training split.
         """
     )

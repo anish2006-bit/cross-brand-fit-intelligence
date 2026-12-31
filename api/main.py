@@ -374,8 +374,9 @@ def list_brands() -> dict[str, Any]:
 
 def _search_reviews(*args, **kwargs) -> dict[str, Any]:
     result = search_index.search(*args, **kwargs)
-    if settings.app_env.lower() == "production":
-        # The dataset source does not establish redistribution rights for free text.
+    # Fail-closed: withhold raw ModCloth review text everywhere except explicit local/development mode
+    # until dataset redistribution rights for free text are confirmed.
+    if settings.app_env.strip().lower() not in {"development", "local"}:
         fields = {"item_id", "category", "size_num", "historical_fit_label", "similarity_score", "detected_aspects"}
         result["results"] = [
             {key: value for key, value in row.items() if key in fields}

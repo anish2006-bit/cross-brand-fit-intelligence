@@ -1,5 +1,9 @@
 ﻿# Cross-Brand Clothing Fit Prediction & E-commerce Intelligence
 
+[Open the dashboard](https://cross-brand-fit-dashboard.onrender.com) · [API documentation](https://cross-brand-fit-api.onrender.com/docs) · [Readiness](https://cross-brand-fit-api.onrender.com/ready)
+
+Both free Render services can sleep. Allow time for each to start, then select **Recheck API** if necessary. Feedback requires a separately configured MongoDB connection.
+
 The same size label can represent different measurements across brands. This project compares body measurements with stored chart ranges and separately estimates how a selected ModCloth size might fit. Review search helps a shopper inspect historical evidence.
 
 ![Local Streamlit dashboard](reports/figures/dashboard.png)
@@ -32,9 +36,25 @@ Python, pandas and scikit-learn prepare the data. FastAPI serves predictions and
 
 Explicit model selection overrides automatic routing. Local SHAP ranks contributions to the predicted class. Global SHAP summarizes the named model on a validation sample. Historical reviews attached to predictions match a training item and category.
 
-### Chart matching
+### Chart matching & department scope
 
-[Nine snapshots](data/size_charts/brands.json) cover Nike, Adidas, H&M and Uniqlo tops and Levi?s jeans. Each chart records its source and verification status. Uniqlo has regional uncertainty. The matcher converts centimeters to inches, compares body measurements with ranges, and flags conflicts and out-of-range results. International equivalents are approximate. Check the product page for garment cut and current sizing. The ModCloth labels provide no evidence about fit at these five brands.
+**Important scope distinction:** Personalized ML fit predictions are trained **only on UCSD ModCloth women's apparel**. **Men's personalized ML predictions are not currently validated or supported.** Rule-based cross-brand size chart matching supports **both women's and men's departments** using the [nine stored snapshots](data/size_charts/brands.json):
+
+| Department | Category | Brands & Ranges | Sizes | Verification |
+|---|---|---|---|---|
+| Women | Tops | Nike (standard & plus), Adidas, H&M | XXS–XXL / 0X–4X / 2XS–2XL / XXS–3XL | Verified (`2026-12-31`) |
+| Women | Tops | Uniqlo (metric snapshot) | XXS–3XL | Regional variance noted |
+| Women | Jeans | Levi's (US even sizes) | 24–34 | Verified (`2026-12-31`) |
+| Men | Tops | Nike, Adidas | XXS–4XL / XS–3XL | Verified (`2026-12-31`) |
+| Men | Jeans | Levi's | 26–44 | Verified (`2026-12-31`) |
+
+**Zara** is intentionally omitted because it uses dynamic per-product widgets rather than a single official static chart. The matcher converts centimeters to inches, compares body measurements with ranges, auto-selects the best-fitting range (standard vs plus), and flags conflicts, Nike Men's tall hints (>72 in), and out-of-range inputs. International equivalents are approximate. Check the product page for garment cut and current sizing. ModCloth labels provide no evidence about fit at these five brands.
+
+### Dataset & production limitations
+
+- **High missingness:** In ModCloth, `waist` (96.5%), `bust` (85.7%), and `shoe_size_us` (66.3%) are heavily missing and imputed from training-set medians.
+- **Target & split caveats:** Fit labels are self-reported (`small`, `fit`, `large`), not confirmed returns. Customer-grouped splits prevent user overlap but do not enforce temporal ordering. Class weighting can distort probability calibration.
+- **Compact public deployment:** Runs XGBoost, category cold-start fallback, and TF-IDF search on free Render instances (which may sleep between requests). Rate limits are per process. MongoDB feedback is optional (returns honest HTTP 503 when unconfigured). Raw review text is withheld at the API layer in production once `4856dd6` is deployed.
 
 ### Retrieval benchmark
 
@@ -81,7 +101,7 @@ Only 62 customer-test rows have unseen products. On a separate item-grouped test
 
 ## API and tests
 
-[Linux CI on 5d66cba](https://github.com/anish2006-bit/cross-brand-fit-intelligence/actions/runs/52986188506) passed Ruff and 37 tests with two optional-model skips. The Compose job built the artifacts, started three healthy services and checked both prediction routes, review search and feedback. The local research suite now passes 40 tests, including production response privacy. Training scores can vary across dependency versions and platforms.
+[Linux CI on 4856dd6](https://github.com/anish2006-bit/cross-brand-fit-intelligence/actions/runs/52987106600) passed Ruff and 38 tests with two optional-model skips. The Compose job built the artifacts, started three healthy services and checked both prediction routes, review search and feedback. The local research suite passes 42 tests, including production response privacy, men's cross-brand coverage, and public report path sanitization. Live public checks on 2026-12-31 verified all 8 Streamlit pages on desktop (`1440×900`) and mobile (`390×844`) with zero exceptions, `GET /ready` (`200`, `0.82s`), unseen `category` fallback, explicit `xgboost` with 8 SHAP features, cross-brand `cm`/`in` parity, Nike Plus routing, `tfidf_cosine` search (`4.745 ms`) with FAISS fallback warning, fail-closed `GET /feedback` (`403`), and honest `POST /feedback` `503` without MongoDB. Raw review text is now withheld fail-closed in all non-development environments (`APP_ENV` not in `{"development", "local"}`); re-verify on Render after deployment. Training scores can vary across dependency versions and platforms.
 
 
 ```powershell
@@ -111,7 +131,7 @@ For the full research pipeline, install requirements.txt after the compact setup
 FastAPI uses a pooled PyMongo client with bounded timeouts. Feedback stores fit outcomes, optional product context, source, timestamp and optional comments. Avoid personal data in free text. Public summaries aggregate counts. Individual reads require an admin header or bearer token and omit comments. MongoDB outages return HTTP 503 for feedback while predictions remain available.
 
 - Run `docker compose up --build` for MongoDB with a named volume, API and dashboard. Compose reads local environment overrides including `MONGODB_URI`. Use `docker compose --env-file /dev/null up --build` on Linux to ignore the project dotenv file. The Linux integration job builds the services, exercises both model routes and checks feedback before cleanup.
-- [Render configuration](render.yaml) defines two Python services. Each build downloads the checksum-checked dataset and generates compact artifacts. Both bind to the platform port. Set the dashboard?s `API_BASE_URL` to the API?s HTTPS origin. Check `/ready` and `/_stcore/health`. The [free instance hours](https://render.com/docs/free) are shared across services. Allow for cold starts and verify memory under load before public use.
+- [Render configuration](render.yaml) defines two Python services. Each build downloads the checksum-checked dataset and generates compact artifacts. Both bind to the platform port. Set the dashboard's `API_BASE_URL` to the API's HTTPS origin. Check `/ready` and `/_stcore/health`. The [free instance hours](https://render.com/docs/free) are shared across services. Allow for cold starts and verify memory under load before public use.
 - Supply `MONGODB_URI`, `FEEDBACK_ADMIN_TOKEN` and explicit `CORS_ALLOWED_ORIGINS` in the API environment. Use verified TLS with Atlas. Keep secrets out of the dashboard and repository. Rate limits are per process and client address. Dashboard sessions may share a quota. Production search and predictions omit raw review text because redistribution permission is unconfirmed. Public feedback summaries exclude free-form brand entries.
 
 ## Research and attribution

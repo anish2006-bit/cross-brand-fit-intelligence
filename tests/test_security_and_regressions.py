@@ -425,14 +425,83 @@ def test_readiness_with_missing_default_artifact(monkeypatch):
 
 
 def test_production_hides_review_text_and_free_form_feedback(monkeypatch):
-    monkeypatch.setattr(settings, "app_env", "production")
     row = {"review_text": "private input", "item_id": "123", "historical_fit_label": "fit"}
     monkeypatch.setattr(api_main.search_index, "search", lambda *a, **kw: {"results": [row]})
     monkeypatch.setattr(predictor, "predict", lambda **kw: {"known_product": True})
-    search = client.post("/reviews/search", json={"query": "tight waist"}).json()
-    fit = client.post("/predict/fit", json={"waist": 28, "item_id": "123"}).json()
-    assert search["results"] == fit["historical_reviews"] == [{"item_id": "123", "historical_fit_label": "fit"}]
+    for env_name in ("production", "staging", ""):
+        monkeypatch.setattr(settings, "app_env", env_name)
+        search = client.post("/reviews/search", json={"query": "tight waist"}).json()
+        fit = client.post("/predict/fit", json={"waist": 28, "item_id": "123"}).json()
+        assert search["results"] == fit["historical_reviews"] == [{"item_id": "123", "historical_fit_label": "fit"}]
+    monkeypatch.setattr(settings, "app_env", "production")
     monkeypatch.setattr(api_main.feedback_store, "get_feedback_summary", lambda: {
         "total_count": 1, "actual_fit_counts": {"fit": 1}, "top_brands": ["private input"]
     })
     assert client.get("/feedback/summary").json() == {"total_count": 1, "actual_fit_counts": {"fit": 1}}
+
+
+def test_mens_realistic_unseen_cross_brand_cases():
+    charts = load_size_charts(settings.size_charts_dir / "brands.json")
+    # Slim athletic man (cm)
+    slim = compare_across_brands(
+        charts, chest=89, waist=75, hips=89, height=175, unit="cm", gender="men", category="all"
+    )
+    slim_map = {(r["brand"], r["category"]): r["recommended_size"] for r in slim["recommendations"]}
+    assert slim_map == {("Nike", "tops"): "S", ("Adidas", "tops"): "S", ("Levi's", "jeans"): "29"}
+
+    # Broad & tall man (in) triggers Nike tall sizing note
+    tall = compare_across_brands(
+        charts,
+        chest=46.0,
+        waist=40.0,
+        hips=44.5,
+        height=75.0,
+        unit="in",
+        gender="men",
+        category="all",
+        preferred_fit="loose",
+    )
+    tall_by_key = {(r["brand"], r["category"]): r for r in tall["recommendations"]}
+    assert tall_by_key[("Nike", "tops")]["recommended_size"] == "XL"
+    assert tall_by_key[("Adidas", "tops")]["recommended_size"] == "XL"
+    assert tall_by_key[("Levi's", "jeans")]["recommended_size"] == "38"
+    assert any("tall" in w.lower() for w in tall_by_key[("Nike", "tops")]["warnings"])
+
+    # Men cm == in exact parity
+    p_cm = compare_across_brands(
+        charts, chest=101.6, waist=86.36, hips=101.6, height=180.34, unit="cm", gender="men", category="all"
+    )
+    p_in = compare_across_brands(
+        charts, chest=40.0, waist=34.0, hips=40.0, height=71.0, unit="in", gender="men", category="all"
+    )
+    assert [(r["brand"], r["category"], r["recommended_size"]) for r in p_cm["recommendations"]] == [
+        (r["brand"], r["category"], r["recommended_size"]) for r in p_in["recommendations"]
+    ]
+
+    # Unsupported category for men returns empty list with available-charts note
+    unsup = compare_across_brands(charts, chest=39.0, waist=33.0, unit="in", gender="men", category="dresses")
+    assert unsup["recommendations"] == []
+    assert any("No size chart found" in n for n in unsup["notes"])
+
+
+def test_public_qa_report_sanitizer_strips_internal_paths():
+    import ast
+    from pathlib import Path as _Path
+
+    src = _Path("dashboard/app.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    fn_node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_sanitize_public_report")
+    ns = {"Path": _Path}
+    exec(compile(ast.Module(body=[fn_node], type_ignores=[]), "dashboard/app.py", "exec"), ns)
+    sanitize = ns["_sanitize_public_report"]
+
+    sample = {
+        "clean_rows": 82413,
+        "parquet_path": r"D:\Projects\cross-brand-fit-intelligence\data\processed\modcloth_clean.parquet",
+        "nested": {"log_file": "/app/logs/run.log", "note": r"Saved to C:\temp\out.json"},
+    }
+    cleaned = sanitize(sample)
+    assert cleaned["clean_rows"] == 82413
+    assert "parquet_path" not in cleaned
+    assert "log_file" not in cleaned["nested"]
+    assert cleaned["nested"]["note"] == "out.json"
